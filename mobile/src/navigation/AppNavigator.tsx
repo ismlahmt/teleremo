@@ -1,10 +1,9 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { NavigationContainer, DarkTheme } from '@react-navigation/native';
+import { NavigationContainer, DarkTheme, DefaultTheme } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSelector, useDispatch } from 'react-redux';
+import { useSelector } from 'react-redux';
 import { RootState } from '../store';
-import { setAppMode } from '../store/settingsSlice';
 
 import { MediaScreen } from '../screens/MediaScreen';
 import { SystemScreen } from '../screens/SystemScreen';
@@ -12,29 +11,26 @@ import { SettingsScreen } from '../screens/SettingsScreen';
 import { ModeSelectionScreen } from '../screens/ModeSelectionScreen';
 import { TVRemoteScreen } from '../screens/TVRemoteScreen';
 import { TVSettingsScreen } from '../screens/TVSettingsScreen';
-import { colors } from '../theme/colors';
-import { TouchableOpacity, View } from 'react-native';
+import { useTheme } from '../theme/useTheme';
+import { View } from 'react-native';
+import { useTranslation } from '../i18n/useTranslation';
 
 const Tab = createBottomTabNavigator();
 
-// Ortak tab bar stilleri
-const screenOptions = ({ route }: any) => ({
-  headerShown: false,
-  tabBarStyle: {
-    backgroundColor: colors.surface,
-    borderTopColor: 'rgba(255,255,255,0.05)',
-    elevation: 0,
-  },
-  tabBarActiveTintColor: colors.primary,
-  tabBarInactiveTintColor: colors.textMuted,
-});
-
-const PCTabNavigator = () => (
-  <Tab.Navigator
-    screenOptions={(props) => {
-      const options = screenOptions(props);
-      return {
-        ...options,
+const PCTabNavigator = () => {
+  const { t } = useTranslation();
+  const { colors } = useTheme();
+  return (
+    <Tab.Navigator
+      screenOptions={(props) => ({
+        headerShown: false,
+        tabBarStyle: {
+          backgroundColor: colors.surface,
+          borderTopColor: colors.tabBarBorder,
+          elevation: 0,
+        },
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.textMuted,
         tabBarIcon: ({ focused, color, size }) => {
           let iconName: keyof typeof Ionicons.glyphMap = 'help';
           if (props.route.name === 'Medya') {
@@ -46,22 +42,29 @@ const PCTabNavigator = () => (
           }
           return <Ionicons name={iconName} size={size} color={color} />;
         },
-      };
-    }}
-  >
-    <Tab.Screen name="Medya" component={MediaScreen} />
-    <Tab.Screen name="Sistem" component={SystemScreen} />
-    <Tab.Screen name="Ayarlar" component={SettingsScreen} />
-  </Tab.Navigator>
-);
+      })}
+    >
+      <Tab.Screen name="Medya" component={MediaScreen} options={{ tabBarLabel: t('tabs.media') }} />
+      <Tab.Screen name="Sistem" component={SystemScreen} options={{ tabBarLabel: t('tabs.system') }} />
+      <Tab.Screen name="Ayarlar" component={SettingsScreen} options={{ tabBarLabel: t('tabs.settings') }} />
+    </Tab.Navigator>
+  );
+};
 
-const TVTabNavigator = () => (
-  <Tab.Navigator
-    screenOptions={(props) => {
-      const options = screenOptions(props);
-      return {
-        ...options,
+const TVTabNavigator = () => {
+  const { t } = useTranslation();
+  const { colors } = useTheme();
+  return (
+    <Tab.Navigator
+      screenOptions={(props) => ({
+        headerShown: false,
+        tabBarStyle: {
+          backgroundColor: colors.surface,
+          borderTopColor: colors.tabBarBorder,
+          elevation: 0,
+        },
         tabBarActiveTintColor: colors.accent,
+        tabBarInactiveTintColor: colors.textMuted,
         tabBarIcon: ({ focused, color, size }) => {
           let iconName: keyof typeof Ionicons.glyphMap = 'help';
           if (props.route.name === 'TV Kumanda') {
@@ -71,20 +74,20 @@ const TVTabNavigator = () => (
           }
           return <Ionicons name={iconName} size={size} color={color} />;
         },
-      };
-    }}
-  >
-    <Tab.Screen name="TV Kumanda" component={TVRemoteScreen} />
-    <Tab.Screen name="Ayarlar" component={TVSettingsScreen} />
-  </Tab.Navigator>
-);
+      })}
+    >
+      <Tab.Screen name="TV Kumanda" component={TVRemoteScreen} options={{ tabBarLabel: t('tabs.tvRemote') }} />
+      <Tab.Screen name="Ayarlar" component={TVSettingsScreen} options={{ tabBarLabel: t('tabs.settings') }} />
+    </Tab.Navigator>
+  );
+};
 
 export const AppNavigator = () => {
   const appMode = useSelector((state: RootState) => state.settings.appMode);
-  const dispatch = useDispatch();
+  const { isDark } = useTheme();
 
   return (
-    <NavigationContainer theme={DarkTheme}>
+    <NavigationContainer theme={isDark ? DarkTheme : DefaultTheme}>
       {appMode === null ? (
         <ModeSelectionScreen />
       ) : (
@@ -95,4 +98,3 @@ export const AppNavigator = () => {
     </NavigationContainer>
   );
 };
-

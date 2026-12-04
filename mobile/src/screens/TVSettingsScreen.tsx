@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
 import {
   View, StyleSheet, Text, TouchableOpacity,
-  ActivityIndicator, FlatList, Modal, TextInput
+  ActivityIndicator, FlatList, Modal, TextInput, ScrollView
 } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
 import { setTvIp } from '../store/settingsSlice';
 import { RootState } from '../store';
-import { colors } from '../theme/colors';
+import { useTheme } from '../theme/useTheme';
 import * as Network from 'expo-network';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, NavigationProp } from '@react-navigation/native';
 import { tvClient } from '../api/tvClient';
+import { LanguageSelector } from '../components/LanguageSelector';
+import { useTranslation } from '../i18n/useTranslation';
 
 interface FoundTV {
   ip: string;
@@ -19,12 +21,14 @@ interface FoundTV {
 
 export const TVSettingsScreen = () => {
   const dispatch = useDispatch();
+  const { t } = useTranslation();
+  const { isDark, colors } = useTheme();
   const currentTvIp = useSelector((state: RootState) => state.settings.tvIp);
-  
+
   const [scanning, setScanning] = useState(false);
   const [foundTVs, setFoundTVs] = useState<FoundTV[]>([]);
   const [scanMessage, setScanMessage] = useState('');
-  
+
   const [loading, setLoading] = useState(false);
   const [successModalVisible, setSuccessModalVisible] = useState(false);
   const [errorModalVisible, setErrorModalVisible] = useState(false);
@@ -51,16 +55,16 @@ export const TVSettingsScreen = () => {
   const scanNetwork = async () => {
     setScanning(true);
     setFoundTVs([]);
-    setScanMessage('Ağ taranıyor...');
-    
+    setScanMessage(t('settings.scanning'));
+
     try {
       const ip = await Network.getIpAddressAsync();
       if (!ip || ip === '0.0.0.0') {
-        setScanMessage('Wi-Fi ağına bağlı değilsiniz.');
+        setScanMessage(t('settings.noWifi'));
         setScanning(false);
         return;
       }
-      
+
       const socket = require('react-native-udp').createSocket({ type: 'udp4', reuseAddress: true });
       const { Buffer } = require('buffer');
       const found: FoundTV[] = [];
@@ -87,10 +91,10 @@ export const TVSettingsScreen = () => {
         const response = msg.toString();
         if (response.includes('HTTP/1.1 200 OK') && rinfo.address !== ip) {
           const foundIp = rinfo.address;
-          
+
           if (!found.find(t => t.ip === foundIp)) {
             found.push({ ip: foundIp, name: '...' });
-            
+
             fetchWithTimeout(`http://${foundIp}:8001/api/v2/`, 1500)
               .then((res: any) => res.json())
               .then((data: any) => {
@@ -98,17 +102,15 @@ export const TVSettingsScreen = () => {
                   setFoundTVs(prev => {
                     const filtered = prev.filter(t => t.ip !== foundIp);
                     const updated = [...filtered, { ip: foundIp, name: data.name }];
-                    setScanMessage(`${updated.length} cihaz bulundu.`);
+                    setScanMessage(t('settings.devicesFound', { count: updated.length }));
                     return updated;
                   });
                 }
               })
               .catch(() => {
-                // Kapsamlı Smart TV, TV Box ve Yayın Cihazı Filtresi
-                // "TV" kelimesi geçmese bile markalardan, işletim sistemlerinden veya medya protokollerinden (MediaRenderer, DIAL) cihazın TV olduğunu anlar.
                 const tvRegex = /tv|tizen|webos|bravia|roku|dial|mediarenderer|vizio|samsung|chromecast|google\s?cast|fire\s?os|fire\s?stick|shield|mi\s?box|hisense|vidaa|panasonic|viera|philips|tcl|xbox|playstation|android/i;
                 const isTvHint = tvRegex.test(response);
-                
+
                 if (isTvHint) {
                   const locationMatch = response.match(/LOCATION:\s*(http:\/\/[^\r\n]+)/i);
                   if (locationMatch && locationMatch[1]) {
@@ -120,7 +122,7 @@ export const TVSettingsScreen = () => {
                         setFoundTVs(prev => {
                           const filtered = prev.filter(t => t.ip !== foundIp);
                           const updated = [...filtered, { ip: foundIp, name: deviceName }];
-                          setScanMessage(`${updated.length} cihaz bulundu.`);
+                          setScanMessage(t('settings.devicesFound', { count: updated.length }));
                           return updated;
                         });
                       })
@@ -128,7 +130,7 @@ export const TVSettingsScreen = () => {
                         setFoundTVs(prev => {
                           const filtered = prev.filter(t => t.ip !== foundIp);
                           const updated = [...filtered, { ip: foundIp, name: `Smart TV (${foundIp})` }];
-                          setScanMessage(`${updated.length} cihaz bulundu.`);
+                          setScanMessage(t('settings.devicesFound', { count: updated.length }));
                           return updated;
                         });
                       });
@@ -136,7 +138,7 @@ export const TVSettingsScreen = () => {
                     setFoundTVs(prev => {
                       const filtered = prev.filter(t => t.ip !== foundIp);
                       const updated = [...filtered, { ip: foundIp, name: `Smart TV (${foundIp})` }];
-                      setScanMessage(`${updated.length} cihaz bulundu.`);
+                      setScanMessage(t('settings.devicesFound', { count: updated.length }));
                       return updated;
                     });
                   }
@@ -158,19 +160,17 @@ export const TVSettingsScreen = () => {
         } catch(e){}
         setScanning(false);
         setFoundTVs(prev => {
-          if (prev.length === 0) setScanMessage('Ağda TV bulunamadı.');
+          if (prev.length === 0) setScanMessage(t('tvSettings.noTv'));
           return prev;
         });
       }, 4000);
 
     } catch (error: any) {
       console.warn("Scan Network Error:", error);
-      
-      // Hata mesajını daha açıklayıcı yapalım
       if (error && error.message && error.message.includes('createSocket')) {
-        setScanMessage('Ağ taraması başlatılamadı. Hata: UDP Socket oluşturulamadı.');
+        setScanMessage(t('tvSettings.udpError'));
       } else {
-        setScanMessage('Tarama başlatılamadı: ' + (error?.message || 'Bilinmeyen hata'));
+        setScanMessage(t('tvSettings.scanStartError', { msg: error?.message || t('tvSettings.unknownError') }));
       }
       setScanning(false);
     }
@@ -179,8 +179,7 @@ export const TVSettingsScreen = () => {
   const handleConnect = (tv: FoundTV) => {
     setLoading(true);
     setSelectedTV(tv);
-    
-    // Test connection
+
     tvClient.connect(
       tv.ip,
       () => {
@@ -196,44 +195,55 @@ export const TVSettingsScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.headerTitle}>TV Bağlantısı</Text>
-      
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+    >
+      <Text style={[styles.headerTitle, { color: colors.text }]}>{t('tvSettings.title')}</Text>
+
       {currentTvIp ? (
         <View style={styles.currentIpCard}>
-          <Text style={styles.currentIpLabel}>Kayıtlı TV IP:</Text>
+          <Text style={[styles.currentIpLabel, { color: colors.textMuted }]}>{t('tvSettings.savedIp')}</Text>
           <Text style={styles.currentIpText}>{currentTvIp}</Text>
         </View>
       ) : null}
 
-      <View style={styles.card}>
-        <Text style={styles.label}>Otomatik Ağ Taraması</Text>
-        <TouchableOpacity style={[styles.button, styles.scanBtn]} onPress={scanNetwork} disabled={scanning}>
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadowColor },
+          !isDark && styles.lightShadow,
+        ]}
+      >
+        <Text style={[styles.label, { color: colors.text }]}>{t('tvSettings.autoScan')}</Text>
+        <TouchableOpacity style={[styles.button, { backgroundColor: colors.accent }]} onPress={scanNetwork} disabled={scanning}>
           {scanning
             ? <ActivityIndicator color="#fff" />
             : <>
                 <Ionicons name="search-outline" size={22} color="#fff" style={{ marginRight: 8 }} />
-                <Text style={styles.buttonText}>TV Bul</Text>
+                <Text style={styles.buttonText}>{t('tvSettings.findTv')}</Text>
               </>
           }
         </TouchableOpacity>
 
-        {scanMessage !== '' && <Text style={styles.scanMsgText}>{scanMessage}</Text>}
+        {scanMessage !== '' && <Text style={[styles.scanMsgText, { color: colors.textMuted }]}>{scanMessage}</Text>}
 
         <FlatList
           data={foundTVs}
+          scrollEnabled={false}
           keyExtractor={item => item.ip}
-          style={{ marginTop: 20, maxHeight: 180 }}
+          style={{ marginTop: foundTVs.length > 0 ? 16 : 0 }}
           renderItem={({ item }) => (
-            <TouchableOpacity 
-              style={styles.serverItem} 
+            <TouchableOpacity
+              style={[styles.serverItem, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}
               onPress={() => handleConnect(item)}
               disabled={loading}
             >
               <Ionicons name="tv-outline" size={24} color={colors.accent} />
               <View style={styles.serverInfo}>
-                <Text style={styles.serverName}>{item.name}</Text>
-                <Text style={styles.serverIp}>{item.ip}</Text>
+                <Text style={[styles.serverName, { color: colors.text }]}>{item.name}</Text>
+                <Text style={[styles.serverIp, { color: colors.textMuted }]}>{item.ip}</Text>
               </View>
               {loading && selectedTV?.ip === item.ip ? (
                 <ActivityIndicator color={colors.accent} size="small" />
@@ -243,53 +253,54 @@ export const TVSettingsScreen = () => {
             </TouchableOpacity>
           )}
         />
-        <View style={styles.manualIpContainer}>
-          <Text style={styles.label}>Manuel IP Girişi</Text>
+        <View style={[styles.manualIpContainer, { borderTopColor: colors.border }]}>
+          <Text style={[styles.label, { color: colors.text }]}>{t('tvSettings.manualIp')}</Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 12, paddingHorizontal: 16, justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }}>
+            <View style={{ flex: 1, backgroundColor: colors.surfaceSubtle, borderRadius: 12, paddingHorizontal: 16, justifyContent: 'center', borderWidth: 1, borderColor: colors.borderStrong }}>
               <TextInput
                 style={{ color: colors.text, height: 48 }}
-                placeholder="Örn: 192.168.1.100"
+                placeholder={t('tvSettings.ipPlaceholder')}
                 placeholderTextColor={colors.textMuted}
                 value={manualIp}
                 onChangeText={setManualIp}
                 keyboardType="numeric"
               />
             </View>
-            <TouchableOpacity 
-              style={[styles.button, { paddingHorizontal: 20 }]} 
-              onPress={() => handleConnect({ ip: manualIp, name: 'Bilinmeyen TV' })}
+            <TouchableOpacity
+              style={[styles.button, { backgroundColor: colors.primary, paddingHorizontal: 20 }]}
+              onPress={() => handleConnect({ ip: manualIp, name: t('tvSettings.unknownTv') })}
               disabled={loading || manualIp.length < 7}
             >
-              <Text style={styles.buttonText}>Bağlan</Text>
+              <Text style={styles.buttonText}>{t('tvSettings.connect')}</Text>
             </TouchableOpacity>
           </View>
         </View>
-
       </View>
 
+      <LanguageSelector />
+
       {/* ─── BAŞARI MODALI ────────────────────────── */}
-      <Modal 
-        visible={successModalVisible} 
-        transparent 
+      <Modal
+        visible={successModalVisible}
+        transparent
         animationType="fade"
         onRequestClose={() => setSuccessModalVisible(false)}
       >
-        <View style={styles.successModalOverlay}>
-          <View style={styles.successModalCard}>
+        <View style={[styles.successModalOverlay, { backgroundColor: colors.modalOverlay }]}>
+          <View style={[styles.successModalCard, { backgroundColor: colors.modalCard }]}>
             <Ionicons name="checkmark-circle" size={90} color="#10B981" style={{ alignSelf: 'center', marginBottom: 20 }} />
-            <Text style={[styles.modalTitle, { color: '#10B981', fontSize: 28 }]}>Başarılı!</Text>
-            <Text style={[styles.modalSubtitle, { fontSize: 16, marginTop: 8, marginBottom: 24 }]}>
-              {selectedTV?.name} cihazına güvenli bağlantı kuruldu.
+            <Text style={[styles.modalTitle, { color: '#10B981', fontSize: 28 }]}>{t('settings.successTitle')}</Text>
+            <Text style={[styles.modalSubtitle, { color: colors.textMuted, fontSize: 16, marginTop: 8, marginBottom: 24 }]}>
+              {t('tvSettings.successTvSubtitle', { name: selectedTV?.name || '' })}
             </Text>
-            
-            <TouchableOpacity 
-              style={styles.successBtn} 
+
+            <TouchableOpacity
+              style={styles.successBtn}
               onPress={() => {
                 setSuccessModalVisible(false);
                 navigation.navigate('TV Kumanda');
               }}>
-              <Text style={styles.successBtnText}>Kullanmaya Başla</Text>
+              <Text style={styles.successBtnText}>{t('settings.startUsing')}</Text>
               <Ionicons name="arrow-forward" size={20} color="#fff" style={{ marginLeft: 8 }} />
             </TouchableOpacity>
           </View>
@@ -297,32 +308,32 @@ export const TVSettingsScreen = () => {
       </Modal>
 
       {/* ─── HATA MODALI ────────────────────────── */}
-      <Modal 
-        visible={errorModalVisible} 
-        transparent 
+      <Modal
+        visible={errorModalVisible}
+        transparent
         animationType="fade"
         onRequestClose={() => setErrorModalVisible(false)}
       >
-        <View style={styles.successModalOverlay}>
-          <View style={[styles.successModalCard, { borderColor: '#EF4444' }]}>
+        <View style={[styles.successModalOverlay, { backgroundColor: colors.modalOverlay }]}>
+          <View style={[styles.successModalCard, { backgroundColor: colors.modalCard, borderColor: '#EF4444' }]}>
             <Ionicons name="close-circle" size={90} color="#EF4444" style={{ alignSelf: 'center', marginBottom: 20 }} />
-            <Text style={[styles.modalTitle, { color: '#EF4444', fontSize: 28 }]}>Bağlantı Başarısız</Text>
-            <Text style={[styles.modalSubtitle, { fontSize: 16, marginTop: 8, marginBottom: 24, textAlign: 'center' }]}>
-              Televizyona ulaşılamadı. Aynı Wi-Fi ağına bağlı olduğunuzdan emin olun. Eğer TV ekranında izin penceresi çıkarsa lütfen "İzin Ver"i seçin.
+            <Text style={[styles.modalTitle, { color: '#EF4444', fontSize: 28 }]}>{t('tvSettings.errorTitle')}</Text>
+            <Text style={[styles.modalSubtitle, { color: colors.textMuted, fontSize: 16, marginTop: 8, marginBottom: 24, textAlign: 'center' }]}>
+              {t('tvSettings.errorSubtitle')}
             </Text>
-            
-            <TouchableOpacity 
-              style={[styles.successBtn, { backgroundColor: '#EF4444', shadowColor: '#EF4444' }]} 
+
+            <TouchableOpacity
+              style={[styles.successBtn, { backgroundColor: '#EF4444', shadowColor: '#EF4444' }]}
               onPress={() => setErrorModalVisible(false)}>
-              <Text style={styles.successBtnText}>Tamam</Text>
+              <Text style={styles.successBtnText}>{t('tvSettings.ok')}</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
 
       {/* Cihaz Değiştirme Butonu */}
-      <TouchableOpacity 
-        style={styles.switchDeviceBtn} 
+      <TouchableOpacity
+        style={styles.switchDeviceBtn}
         onPress={() => {
            import('../store/settingsSlice').then(module => {
              dispatch(module.setAppMode(null));
@@ -330,22 +341,22 @@ export const TVSettingsScreen = () => {
         }}
       >
         <Ionicons name="swap-horizontal" size={20} color={colors.textMuted} />
-        <Text style={styles.switchDeviceBtnText}>Farklı Bir Cihaza Geç (PC / TV)</Text>
+        <Text style={[styles.switchDeviceBtnText, { color: colors.textMuted }]}>{t('settings.switchDevice')}</Text>
       </TouchableOpacity>
-
-    </View>
+    </ScrollView>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+  },
+  scrollContent: {
+    flexGrow: 1,
     padding: 24,
     justifyContent: 'center',
   },
   headerTitle: {
-    color: colors.text,
     fontSize: 28,
     fontWeight: 'bold',
     textAlign: 'center',
@@ -355,14 +366,13 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(16,185,129,0.1)',
     padding: 16,
     borderRadius: 16,
-    marginBottom: 24,
+    marginBottom: 20,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
     borderColor: 'rgba(16,185,129,0.3)',
   },
   currentIpLabel: {
-    color: colors.textMuted,
     fontSize: 14,
     marginRight: 8,
   },
@@ -372,28 +382,26 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   card: {
-    backgroundColor: colors.surface,
     padding: 20,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+  },
+  lightShadow: {
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.05,
+    shadowRadius: 16,
+    elevation: 2,
   },
   label: {
-    color: colors.text,
     marginBottom: 12,
     fontWeight: '600',
   },
   button: {
-    backgroundColor: colors.primary,
     padding: 16,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
-  },
-  scanBtn: {
-    backgroundColor: colors.accent,
-    elevation: 6,
   },
   buttonText: {
     color: '#fff',
@@ -402,53 +410,42 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   scanMsgText: {
-    color: colors.textMuted,
     marginTop: 12,
     textAlign: 'center',
     fontSize: 13,
   },
   serverItem: {
-    backgroundColor: 'rgba(255,255,255,0.03)',
     padding: 16,
     borderRadius: 14,
     marginBottom: 10,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
   },
   serverInfo: {
     flex: 1,
     marginLeft: 16,
   },
   serverName: {
-    color: colors.text,
     fontWeight: 'bold',
     fontSize: 16,
   },
   serverIp: {
-    color: colors.textMuted,
     fontSize: 12,
     marginTop: 4,
   },
-  
   manualIpContainer: {
     marginTop: 20,
     paddingTop: 20,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.1)',
   },
-
-  // ── Modal ─────────────────────────────────────
   successModalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.85)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
   },
   successModalCard: {
-    backgroundColor: '#1E293B',
     paddingHorizontal: 24,
     paddingVertical: 32,
     borderRadius: 24,
@@ -458,13 +455,11 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(16, 185, 129, 0.3)',
   },
   modalTitle: {
-    color: '#fff',
     fontSize: 20,
     fontWeight: '800',
     textAlign: 'center',
   },
   modalSubtitle: {
-    color: '#94A3B8',
     fontSize: 13,
     textAlign: 'center',
     marginTop: 4,
@@ -488,14 +483,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 40,
+    marginTop: 28,
     padding: 12,
   },
   switchDeviceBtnText: {
-    color: colors.textMuted,
     fontSize: 14,
     marginLeft: 8,
     fontWeight: '500',
-  }
+  },
 });
-

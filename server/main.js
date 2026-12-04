@@ -7,7 +7,7 @@ const { keyboard, Key } = require('@nut-tree-fork/nut-js');
 const os = require('os');
 
 // ==========================================
-// EXPRESS SUNUCUSU & TOTP (15s PIN) Lojik
+// EXPRESS SUNUCUSU & TOTP (30s PIN) Lojik
 // ==========================================
 const server = express();
 const port = 3000;
@@ -22,13 +22,13 @@ let pinExpiresAt = 0;
 function generatePin() {
     PREVIOUS_PIN = CURRENT_PIN;
     CURRENT_PIN = Math.floor(1000 + Math.random() * 9000).toString();
-    pinExpiresAt = Date.now() + 15000;
+    pinExpiresAt = Date.now() + 30000;
 }
 
 // İlk PIN'i oluştur
 generatePin();
 
-// Her 15 saniyede bir PIN'i yenile
+// Her 30 saniyede bir PIN'i yenile
 setInterval(() => {
     if (Date.now() >= pinExpiresAt) {
         generatePin();

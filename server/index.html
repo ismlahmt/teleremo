@@ -1,13 +1,39 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Teleremo Sunucusu</title>
+    <title>Teleremo Server</title>
     <style>
+        :root {
+            --bg: #e8edf4;
+            --surface: #f4f7fb;
+            --border: rgba(15, 23, 42, 0.1);
+            --text: #0f172a;
+            --text-muted: #475569;
+            --ring-bg: #cbd5e1;
+            --btn-bg: #f4f7fb;
+            --btn-hover: #e2e8f0;
+        }
+
+        [data-theme="dark"] {
+            --bg: #0f172a;
+            --surface: #1e293b;
+            --border: rgba(148, 163, 184, 0.18);
+            --text: #e2e8f0;
+            --text-muted: #94a3b8;
+            --ring-bg: #334155;
+            --btn-bg: #1e293b;
+            --btn-hover: #334155;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
         body {
-            background-color: #121212;
-            color: #ffffff;
+            background-color: var(--bg);
+            color: var(--text);
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             display: flex;
             flex-direction: column;
@@ -16,29 +42,68 @@
             height: 100vh;
             margin: 0;
             overflow: hidden;
+            transition: background-color 0.2s ease, color 0.2s ease;
+        }
+
+        .top-controls {
+            position: fixed;
+            top: 14px;
+            right: 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            z-index: 10;
+        }
+
+        .ctrl-btn {
+            height: 32px;
+            padding: 0 10px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--btn-bg);
+            color: var(--text);
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .ctrl-btn:hover {
+            background: var(--btn-hover);
+        }
+
+        .icon-btn {
+            width: 32px;
+            padding: 0;
         }
 
         .container {
             text-align: center;
             position: relative;
+            padding: 0 20px;
         }
 
         h1 {
-            font-size: 24px;
-            font-weight: 600;
-            margin-bottom: 40px;
-            color: #E2E8F0;
-            letter-spacing: 1px;
+            font-size: 22px;
+            font-weight: 700;
+            margin: 0 0 34px;
+            color: var(--text);
+            letter-spacing: 0.3px;
         }
 
         .timer-container {
             position: relative;
-            width: 250px;
-            height: 250px;
+            width: 240px;
+            height: 240px;
             margin: 0 auto;
         }
 
-        svg {
+        svg.ring-svg {
             transform: rotate(-90deg);
             width: 100%;
             height: 100%;
@@ -46,19 +111,20 @@
 
         circle {
             fill: none;
-            stroke-width: 8;
+            stroke-width: 9;
             stroke-linecap: round;
         }
 
         .bg-circle {
-            stroke: #333;
+            stroke: var(--ring-bg);
+            transition: stroke 0.2s ease;
         }
 
         .progress-circle {
-            stroke: #10B981; /* Zümrüt Yeşili */
-            stroke-dasharray: 722; /* 2 * PI * r (r=115) */
+            stroke: #10B981;
+            stroke-dasharray: 722;
             stroke-dashoffset: 0;
-            transition: stroke-dashoffset 0.5s linear, stroke 0.5s;
+            transition: stroke-dashoffset 0.5s linear, stroke 0.35s ease;
         }
 
         .pin-display {
@@ -66,78 +132,130 @@
             top: 50%;
             left: 50%;
             transform: translate(-50%, -50%);
-            font-size: 56px;
-            font-weight: bold;
+            font-size: 54px;
+            font-weight: 800;
             letter-spacing: 6px;
-            text-shadow: 0 4px 10px rgba(16, 185, 129, 0.4);
+            text-shadow: 0 4px 12px rgba(16, 185, 129, 0.28);
             color: #10B981;
         }
 
         .footer {
-            margin-top: 40px;
-            color: #64748B;
-            font-size: 14px;
-        }
-
-        .footer span {
-            color: #10B981;
-            font-weight: bold;
+            margin-top: 34px;
+            color: var(--text-muted);
+            font-size: 13.5px;
+            line-height: 1.5;
         }
     </style>
 </head>
 <body>
 
+    <div class="top-controls">
+        <button id="langBtn" class="ctrl-btn" type="button" title="Language">EN</button>
+        <button id="themeBtn" class="ctrl-btn icon-btn" type="button" title="Toggle theme">
+            <svg id="sunIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <svg id="moonIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+    </div>
+
     <div class="container">
-        <h1>Bağlantı Şifresi (PIN)</h1>
-        
+        <h1 id="titleText">Pairing Code (PIN)</h1>
+
         <div class="timer-container">
-            <svg viewBox="0 0 250 250">
+            <svg class="ring-svg" viewBox="0 0 250 250">
                 <circle class="bg-circle" cx="125" cy="125" r="115"></circle>
                 <circle class="progress-circle" id="progressCircle" cx="125" cy="125" r="115"></circle>
             </svg>
             <div class="pin-display" id="pinText">----</div>
         </div>
 
-        <div class="footer">
-            Telefondan bağlanmak için bu <br> kodu kullanın.
+        <div class="footer" id="footerText">
+            Enter this code on your phone<br>to connect.
         </div>
     </div>
 
     <script>
+        const LANGS = ['en', 'tr', 'zh', 'nl', 'es', 'fr'];
+        const LABELS = {
+            en: { code: 'EN', docTitle: 'Teleremo Server', title: 'Pairing Code (PIN)', footer: 'Enter this code on your phone<br>to connect.' },
+            tr: { code: 'TR', docTitle: 'Teleremo Sunucusu', title: 'Bağlantı Şifresi (PIN)', footer: 'Telefondan bağlanmak için bu<br>kodu kullanın.' },
+            zh: { code: 'ZH', docTitle: 'Teleremo 服务器', title: '连接密码 (PIN)', footer: '请在手机上输入此密码<br>进行连接。' },
+            nl: { code: 'NL', docTitle: 'Teleremo Server', title: 'Koppelcode (PIN)', footer: 'Voer deze code in op uw telefoon<br>om te verbinden.' },
+            es: { code: 'ES', docTitle: 'Servidor Teleremo', title: 'Código de Conexión (PIN)', footer: 'Introduce este código en tu teléfono<br>para conectar.' },
+            fr: { code: 'FR', docTitle: 'Serveur Teleremo', title: 'Code de Connexion (PIN)', footer: 'Saisissez ce code sur votre téléphone<br>pour vous connecter.' }
+        };
+
+        let currentLang = LANGS.includes(localStorage.getItem('teleremo_srv_lang'))
+            ? localStorage.getItem('teleremo_srv_lang')
+            : 'en';
+        let currentTheme = localStorage.getItem('teleremo_srv_theme') === 'dark' ? 'dark' : 'light';
+
+        const langBtn = document.getElementById('langBtn');
+        const themeBtn = document.getElementById('themeBtn');
+        const sunIcon = document.getElementById('sunIcon');
+        const moonIcon = document.getElementById('moonIcon');
+        const titleText = document.getElementById('titleText');
+        const footerText = document.getElementById('footerText');
+
+        function applyLang(lang) {
+            currentLang = LANGS.includes(lang) ? lang : 'en';
+            localStorage.setItem('teleremo_srv_lang', currentLang);
+            const t = LABELS[currentLang];
+            document.title = t.docTitle;
+            langBtn.textContent = t.code;
+            titleText.textContent = t.title;
+            footerText.innerHTML = t.footer;
+        }
+
+        function applyTheme(theme) {
+            currentTheme = theme === 'dark' ? 'dark' : 'light';
+            localStorage.setItem('teleremo_srv_theme', currentTheme);
+            document.documentElement.setAttribute('data-theme', currentTheme);
+            sunIcon.style.display = currentTheme === 'dark' ? 'block' : 'none';
+            moonIcon.style.display = currentTheme === 'dark' ? 'none' : 'block';
+        }
+
+        langBtn.addEventListener('click', () => {
+            const idx = LANGS.indexOf(currentLang);
+            applyLang(LANGS[(idx + 1) % LANGS.length]);
+        });
+
+        themeBtn.addEventListener('click', () => {
+            applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
+        });
+
+        applyLang(currentLang);
+        applyTheme(currentTheme);
+
         const pinText = document.getElementById('pinText');
         const progressCircle = document.getElementById('progressCircle');
-        const totalDuration = 15000; // 15 saniye
-        const circleLength = 722; // Çevre
+        const totalDuration = 30000;
+        const circleLength = 722;
 
         async function fetchPin() {
             try {
                 const response = await fetch('http://localhost:3000/api/pin');
                 const data = await response.json();
-                
+
                 pinText.innerText = data.pin;
-                
-                // Kalan süreye göre çemberin doluluğunu hesapla
+
                 const ratio = data.timeRemaining / totalDuration;
                 const offset = circleLength - (ratio * circleLength);
                 progressCircle.style.strokeDashoffset = offset;
 
-                // Son 3 saniye kala rengi kırmızı yap
                 if (data.timeRemaining <= 3500) {
-                    progressCircle.style.stroke = '#EF4444'; // Kırmızı
+                    progressCircle.style.stroke = '#EF4444';
                     pinText.style.color = '#EF4444';
-                    pinText.style.textShadow = '0 4px 10px rgba(239, 68, 68, 0.4)';
+                    pinText.style.textShadow = '0 4px 10px rgba(239, 68, 68, 0.35)';
                 } else {
-                    progressCircle.style.stroke = '#10B981'; // Yeşil
+                    progressCircle.style.stroke = '#10B981';
                     pinText.style.color = '#10B981';
-                    pinText.style.textShadow = '0 4px 10px rgba(16, 185, 129, 0.4)';
+                    pinText.style.textShadow = '0 4px 12px rgba(16, 185, 129, 0.28)';
                 }
-
             } catch (err) {
                 console.error('API Hatası:', err);
             }
         }
 
-        // Her 500ms'de bir API'ye istek atıp UI'ı güncelle
         setInterval(fetchPin, 500);
         fetchPin();
     </script>

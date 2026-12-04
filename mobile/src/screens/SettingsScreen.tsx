@@ -7,11 +7,13 @@ import {
 import { useDispatch, useSelector } from 'react-redux';
 import { setServerIp, saveToken } from '../store/settingsSlice';
 import { RootState } from '../store';
-import { colors } from '../theme/colors';
+import { useTheme } from '../theme/useTheme';
 import * as Network from 'expo-network';
 import axios from 'axios';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, NavigationProp } from '@react-navigation/native';
+import { LanguageSelector } from '../components/LanguageSelector';
+import { useTranslation } from '../i18n/useTranslation';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 const IS_SMALL = SCREEN_HEIGHT < 640;
@@ -25,6 +27,8 @@ const NUMPAD_KEYS = ['1','2','3','4','5','6','7','8','9','','0','del'];
 
 export const SettingsScreen = () => {
   const dispatch = useDispatch();
+  const { t } = useTranslation();
+  const { isDark, colors } = useTheme();
   const currentIp = useSelector((state: RootState) => state.settings.serverIp);
   const [ipInput, setIpInput] = useState(currentIp);
 
@@ -57,11 +61,11 @@ export const SettingsScreen = () => {
   const scanNetwork = async () => {
     setScanning(true);
     setFoundServers([]);
-    setScanMessage('Ağ taranıyor...');
+    setScanMessage(t('settings.scanning'));
     try {
       const ip = await Network.getIpAddressAsync();
       if (!ip || ip === '0.0.0.0') {
-        setScanMessage('Wi-Fi ağına bağlı değilsiniz.');
+        setScanMessage(t('settings.noWifi'));
         setScanning(false);
         return;
       }
@@ -79,9 +83,9 @@ export const SettingsScreen = () => {
       }
       await Promise.all(promises);
       setFoundServers(found);
-      setScanMessage(found.length === 0 ? 'Ağda açık sunucu bulunamadı.' : `${found.length} cihaz bulundu.`);
+      setScanMessage(found.length === 0 ? t('settings.noServer') : t('settings.devicesFound', { count: found.length }));
     } catch {
-      setScanMessage('Tarama sırasında hata oluştu.');
+      setScanMessage(t('settings.scanError'));
     }
     setScanning(false);
   };
@@ -117,29 +121,35 @@ export const SettingsScreen = () => {
       setSuccessModalVisible(true);
     } catch (e: any) {
       setPin('');
-      setPinError(e.response?.status === 401 ? 'Hatalı PIN!' : 'Bağlantı hatası.');
+      setPinError(e.response?.status === 401 ? t('settings.wrongPin') : t('settings.connError'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.headerTitle}>Ayarlar</Text>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <Text style={[styles.headerTitle, { color: colors.text }]}>{t('settings.title')}</Text>
 
-      <View style={styles.card}>
-        <Text style={styles.label}>Otomatik Ağ Taraması</Text>
-        <TouchableOpacity style={[styles.button, styles.scanBtn]} onPress={scanNetwork} disabled={scanning}>
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadowColor },
+          !isDark && styles.lightShadow,
+        ]}
+      >
+        <Text style={[styles.label, { color: colors.text }]}>{t('settings.autoScan')}</Text>
+        <TouchableOpacity style={[styles.button, styles.scanBtn, { backgroundColor: colors.accent }]} onPress={scanNetwork} disabled={scanning}>
           {scanning
             ? <ActivityIndicator color="#fff" />
             : <>
                 <Ionicons name="wifi-outline" size={22} color="#fff" style={{ marginRight: 8 }} />
-                <Text style={styles.buttonText}>Cihaz Bul</Text>
+                <Text style={styles.buttonText}>{t('settings.findDevice')}</Text>
               </>
           }
         </TouchableOpacity>
 
-        {scanMessage !== '' && <Text style={styles.scanMsgText}>{scanMessage}</Text>}
+        {scanMessage !== '' && <Text style={[styles.scanMsgText, { color: colors.textMuted }]}>{scanMessage}</Text>}
 
         <FlatList
           data={foundServers}
@@ -148,24 +158,24 @@ export const SettingsScreen = () => {
           renderItem={({ item }) => (
             <TouchableOpacity style={styles.serverItem} onPress={() => openPinModal(item)}>
               <Ionicons name="desktop-outline" size={22} color={colors.accent} />
-              <Text style={styles.serverName}>{item.hostname}</Text>
+              <Text style={[styles.serverName, { color: colors.text }]}>{item.hostname}</Text>
               <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
             </TouchableOpacity>
           )}
         />
       </View>
 
-      <Text style={styles.footerText}>Made by jesuisapres</Text>
+      <LanguageSelector />
 
       {/* ─── PIN MODALI ────────────────────────────── */}
       <Modal visible={pinModalVisible} transparent animationType="slide" onRequestClose={closePinModal}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+        <View style={[styles.modalOverlay, { backgroundColor: colors.modalOverlay }]}>
+          <View style={[styles.modalCard, { backgroundColor: colors.modalCard, borderColor: colors.border }]}>
 
             {/* Başlık */}
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{selectedServer?.hostname}</Text>
-              <Text style={styles.modalSubtitle}>PC ekranındaki 4 haneli kodu girin</Text>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>{selectedServer?.hostname}</Text>
+              <Text style={[styles.modalSubtitle, { color: colors.textMuted }]}>{t('settings.enterPin')}</Text>
             </View>
 
             {/* PIN kutuları */}
@@ -174,7 +184,15 @@ export const SettingsScreen = () => {
                 const filled = i < pin.length;
                 const active = i === pin.length;
                 return (
-                  <View key={i} style={[styles.pinBox, active && styles.pinBoxActive, filled && styles.pinBoxFilled]}>
+                  <View
+                    key={i}
+                    style={[
+                      styles.pinBox,
+                      { borderColor: colors.borderStrong, backgroundColor: colors.pinBoxBg },
+                      active && styles.pinBoxActive,
+                      filled && styles.pinBoxFilled,
+                    ]}
+                  >
                     {pin[i] ? <Text style={styles.pinDigit}>{pin[i]}</Text> : null}
                   </View>
                 );
@@ -195,12 +213,12 @@ export const SettingsScreen = () => {
                 if (key === '') return <View key={idx} style={styles.numpadKey} />;
                 if (key === 'del') return (
                   <TouchableOpacity key={idx} style={styles.numpadKey} onPress={() => onKey('del')} activeOpacity={0.6}>
-                    <Ionicons name="backspace-outline" size={IS_SMALL ? 22 : 26} color="#94A3B8" />
+                    <Ionicons name="backspace-outline" size={IS_SMALL ? 22 : 26} color={colors.textMuted} />
                   </TouchableOpacity>
                 );
                 return (
                   <TouchableOpacity key={key} style={styles.numpadKey} onPress={() => onKey(key)} activeOpacity={0.6}>
-                    <Text style={styles.numpadDigit}>{key}</Text>
+                    <Text style={[styles.numpadDigit, { color: colors.numpadText }]}>{key}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -208,28 +226,28 @@ export const SettingsScreen = () => {
 
             {/* Beni hatırla */}
             <View style={styles.rememberRow}>
-              <Text style={styles.rememberText}>Beni Hatırla</Text>
+              <Text style={[styles.rememberText, { color: colors.textSecondary }]}>{t('settings.rememberMe')}</Text>
               <Switch
                 value={rememberMe}
                 onValueChange={setRememberMe}
                 thumbColor={colors.accent}
-                trackColor={{ true: 'rgba(16,185,129,0.4)', false: '#334' }}
+                trackColor={{ true: 'rgba(16,185,129,0.4)', false: isDark ? '#334' : '#CBD5E1' }}
               />
             </View>
 
             {/* Butonlar */}
             <View style={styles.actionRow}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={closePinModal}>
-                <Text style={styles.cancelBtnText}>İptal</Text>
+              <TouchableOpacity style={[styles.cancelBtn, { borderColor: colors.borderStrong }]} onPress={closePinModal}>
+                <Text style={[styles.cancelBtnText, { color: colors.textMuted }]}>{t('settings.cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.connectBtn, (pin.length < 4 || loading) && styles.connectBtnDisabled]}
+                style={[styles.connectBtn, { backgroundColor: colors.accent }, (pin.length < 4 || loading) && styles.connectBtnDisabled]}
                 onPress={handleConnect}
                 disabled={pin.length < 4 || loading}
               >
                 {loading
                   ? <ActivityIndicator color="#fff" size="small" />
-                  : <Text style={styles.connectBtnText}>Bağlan</Text>
+                  : <Text style={styles.connectBtnText}>{t('settings.connect')}</Text>
                 }
               </TouchableOpacity>
             </View>
@@ -239,27 +257,27 @@ export const SettingsScreen = () => {
       </Modal>
 
       {/* ─── BAŞARI MODALI ────────────────────────── */}
-      <Modal 
-        visible={successModalVisible} 
-        transparent 
+      <Modal
+        visible={successModalVisible}
+        transparent
         animationType="fade"
         onRequestClose={() => setSuccessModalVisible(false)}
       >
-        <View style={styles.successModalOverlay}>
-          <View style={styles.successModalCard}>
+        <View style={[styles.successModalOverlay, { backgroundColor: colors.modalOverlay }]}>
+          <View style={[styles.successModalCard, { backgroundColor: colors.modalCard }]}>
             <Ionicons name="checkmark-circle" size={90} color="#10B981" style={{ alignSelf: 'center', marginBottom: 20 }} />
-            <Text style={[styles.modalTitle, { color: '#10B981', fontSize: 28 }]}>Başarılı!</Text>
-            <Text style={[styles.modalSubtitle, { fontSize: 16, marginTop: 8, marginBottom: 24 }]}>
-              {selectedServer?.hostname} cihazına güvenli bağlantı kuruldu.
+            <Text style={[styles.modalTitle, { color: '#10B981', fontSize: 28 }]}>{t('settings.successTitle')}</Text>
+            <Text style={[styles.modalSubtitle, { color: colors.textMuted, fontSize: 16, marginTop: 8, marginBottom: 24 }]}>
+              {t('settings.successPcSubtitle', { name: selectedServer?.hostname || '' })}
             </Text>
-            
-            <TouchableOpacity 
-              style={styles.successBtn} 
+
+            <TouchableOpacity
+              style={styles.successBtn}
               onPress={() => {
                 setSuccessModalVisible(false);
                 navigation.navigate('Medya');
               }}>
-              <Text style={styles.successBtnText}>Kullanmaya Başla</Text>
+              <Text style={styles.successBtnText}>{t('settings.startUsing')}</Text>
               <Ionicons name="arrow-forward" size={20} color="#fff" style={{ marginLeft: 8 }} />
             </TouchableOpacity>
           </View>
@@ -267,8 +285,8 @@ export const SettingsScreen = () => {
       </Modal>
 
       {/* Cihaz Değiştirme Butonu */}
-      <TouchableOpacity 
-        style={styles.switchDeviceBtn} 
+      <TouchableOpacity
+        style={styles.switchDeviceBtn}
         onPress={() => {
            import('../store/settingsSlice').then(module => {
              dispatch(module.setAppMode(null));
@@ -276,7 +294,7 @@ export const SettingsScreen = () => {
         }}
       >
         <Ionicons name="swap-horizontal" size={20} color={colors.textMuted} />
-        <Text style={styles.switchDeviceBtnText}>Farklı Bir Cihaza Geç (PC / TV)</Text>
+        <Text style={[styles.switchDeviceBtnText, { color: colors.textMuted }]}>{t('settings.switchDevice')}</Text>
       </TouchableOpacity>
 
     </View>
@@ -286,31 +304,31 @@ export const SettingsScreen = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
     padding: 24,
     justifyContent: 'center',
   },
   headerTitle: {
-    color: colors.text,
     fontSize: 28,
     fontWeight: 'bold',
     textAlign: 'center',
-    marginBottom: 36,
+    marginBottom: 30,
   },
   card: {
-    backgroundColor: colors.surface,
     padding: 20,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+  },
+  lightShadow: {
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.05,
+    shadowRadius: 16,
+    elevation: 2,
   },
   label: {
-    color: colors.text,
     marginBottom: 12,
     fontWeight: '600',
   },
   button: {
-    backgroundColor: colors.primary,
     padding: 16,
     borderRadius: 14,
     alignItems: 'center',
@@ -318,8 +336,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   scanBtn: {
-    backgroundColor: colors.accent,
-    elevation: 6,
+    elevation: 4,
   },
   buttonText: {
     color: '#fff',
@@ -328,70 +345,52 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   scanMsgText: {
-    color: colors.textMuted,
     marginTop: 12,
     textAlign: 'center',
     fontSize: 13,
   },
   serverItem: {
-    backgroundColor: 'rgba(16,185,129,0.05)',
+    backgroundColor: 'rgba(16,185,129,0.08)',
     padding: 16,
     borderRadius: 14,
     marginBottom: 10,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(16,185,129,0.2)',
+    borderColor: 'rgba(16,185,129,0.22)',
   },
   serverName: {
-    color: colors.text,
     fontWeight: 'bold',
     fontSize: 16,
     marginLeft: 12,
     flex: 1,
   },
-  footerText: {
-    color: colors.textMuted,
-    textAlign: 'center',
-    marginTop: 32,
-    fontSize: 11,
-    opacity: 0.4,
-  },
-
-  // ── Modal ─────────────────────────────────────
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
     justifyContent: 'flex-end',
   },
   modalCard: {
-    backgroundColor: '#1E293B',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 24,
     paddingTop: 24,
     paddingBottom: 16,
     borderTopWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
   },
   modalHeader: {
     alignItems: 'center',
     marginBottom: 16,
   },
   modalTitle: {
-    color: '#fff',
     fontSize: 20,
     fontWeight: '800',
     textAlign: 'center',
   },
   modalSubtitle: {
-    color: '#94A3B8',
     fontSize: 13,
     textAlign: 'center',
     marginTop: 4,
   },
-
-  // ── PIN kutucukları ───────────────────────────
   pinRow: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -403,18 +402,16 @@ const styles = StyleSheet.create({
     height: IS_SMALL ? 50 : 58,
     borderRadius: 14,
     borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.1)',
-    backgroundColor: 'rgba(255,255,255,0.04)',
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden',
   },
   pinBoxActive: {
-    borderColor: colors.accent,
+    borderColor: '#10B981',
     backgroundColor: 'rgba(16,185,129,0.08)',
   },
   pinBoxFilled: {
-    borderColor: 'rgba(16,185,129,0.4)',
+    borderColor: 'rgba(16,185,129,0.45)',
     backgroundColor: 'rgba(16,185,129,0.06)',
   },
   pinDigit: {
@@ -422,8 +419,6 @@ const styles = StyleSheet.create({
     fontSize: 26,
     fontWeight: '700',
   },
-
-  // ── Hata ─────────────────────────────────────
   errorRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -436,8 +431,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-
-  // ── Numpad ────────────────────────────────────
   numpad: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -450,12 +443,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   numpadDigit: {
-    color: '#E2E8F0',
     fontSize: IS_SMALL ? 20 : 24,
     fontWeight: '500',
   },
-
-  // ── Beni Hatırla ──────────────────────────────
   rememberRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -463,12 +453,9 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   rememberText: {
-    color: '#CBD5E1',
     fontSize: 15,
     fontWeight: '500',
   },
-
-  // ── Aksiyon butonları ─────────────────────────
   actionRow: {
     flexDirection: 'row',
     gap: 10,
@@ -479,10 +466,8 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
   },
   cancelBtnText: {
-    color: '#94A3B8',
     fontWeight: '600',
     fontSize: 16,
   },
@@ -493,8 +478,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
-    backgroundColor: colors.accent,
-    marginTop: IS_SMALL ? 0 : 0,
     elevation: 4,
   },
   connectBtnDisabled: {
@@ -505,17 +488,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 16,
   },
-
-  // ── Başarı Modalı ─────────────────────────────
   successModalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.85)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
   },
   successModalCard: {
-    backgroundColor: '#1E293B',
     paddingHorizontal: 24,
     paddingVertical: 32,
     borderRadius: 24,
@@ -525,7 +504,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(16, 185, 129, 0.3)',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.5,
+    shadowOpacity: 0.25,
     shadowRadius: 20,
     elevation: 10,
   },
@@ -540,7 +519,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
     shadowColor: '#10B981',
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.4,
+    shadowOpacity: 0.35,
     shadowRadius: 15,
     elevation: 8,
   },
@@ -554,13 +533,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 40,
+    marginTop: 28,
     padding: 12,
   },
   switchDeviceBtnText: {
-    color: colors.textMuted,
     fontSize: 14,
     marginLeft: 8,
     fontWeight: '500',
-  }
+  },
 });

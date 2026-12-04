@@ -2,13 +2,17 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Modal, Linking, ScrollView } from 'react-native';
 import { useDispatch } from 'react-redux';
 import { setAppMode } from '../store/settingsSlice';
-import { colors } from '../theme/colors';
+import { useTheme } from '../theme/useTheme';
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from '../i18n/useTranslation';
+import { LanguageQuickActions } from '../components/LanguageSelector';
 
-const GITHUB_RELEASES_URL = 'https://github.com/ismlahmt/teleremo/releases/latest';
+const PC_SETUP_URL = 'https://ismlahmt.github.io/teleremo-web/';
 
 export const ModeSelectionScreen = () => {
   const dispatch = useDispatch();
+  const { t } = useTranslation();
+  const { isDark, colors } = useTheme();
   const [infoVisible, setInfoVisible] = useState(false);
 
   const handleSelectMode = (mode: 'PC' | 'TV') => {
@@ -16,85 +20,92 @@ export const ModeSelectionScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.headerTitle}>Teleremo</Text>
-      <Text style={styles.headerSubtitle}>Hangi cihazı kontrol etmek istersiniz?</Text>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <LanguageQuickActions />
+      <Text style={[styles.headerTitle, { color: colors.text }]}>Teleremo</Text>
+      <Text style={[styles.headerSubtitle, { color: colors.textMuted }]}>{t('mode.subtitle')}</Text>
 
       <View style={styles.cardsContainer}>
-        <TouchableOpacity 
-          style={styles.card} 
+        <TouchableOpacity
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadowColor },
+            !isDark && styles.lightShadow,
+          ]}
           activeOpacity={0.8}
           onPress={() => handleSelectMode('PC')}
         >
-          <View style={styles.iconContainer}>
+          <View style={[styles.iconContainer, { backgroundColor: colors.surfaceSubtle }]}>
             <Ionicons name="desktop-outline" size={48} color={colors.primary} />
           </View>
-          <Text style={styles.cardTitle}>PC'ye Bağlan</Text>
-          <Text style={styles.cardSubtitle}>Bilgisayarınızı kontrol edin</Text>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>{t('mode.pcTitle')}</Text>
+          <Text style={[styles.cardSubtitle, { color: colors.textMuted }]}>{t('mode.pcSubtitle')}</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity 
-          style={styles.card} 
+        <TouchableOpacity
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadowColor },
+            !isDark && styles.lightShadow,
+          ]}
           activeOpacity={0.8}
           onPress={() => handleSelectMode('TV')}
         >
-          <View style={styles.iconContainer}>
+          <View style={[styles.iconContainer, { backgroundColor: colors.surfaceSubtle }]}>
             <Ionicons name="tv-outline" size={48} color={colors.accent} />
           </View>
-          <Text style={styles.cardTitle}>TV'ye Bağlan</Text>
-          <Text style={styles.cardSubtitle}>Samsung Smart TV'nizi kontrol edin</Text>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>{t('mode.tvTitle')}</Text>
+          <Text style={[styles.cardSubtitle, { color: colors.textMuted }]}>{t('mode.tvSubtitle')}</Text>
         </TouchableOpacity>
       </View>
 
       {/* PC Kurulumu Bilgi Butonu */}
       <TouchableOpacity style={styles.infoBtn} onPress={() => setInfoVisible(true)} activeOpacity={0.7}>
-        <Ionicons name="information-circle-outline" size={18} color={colors.accent} />
-        <Text style={styles.infoBtnText}>PC için sunucu nasıl kurulur?</Text>
+        <Ionicons name="information-circle-outline" size={18} color={colors.accentText} />
+        <Text style={[styles.infoBtnText, { color: colors.accentText }]}>{t('mode.infoBtn')}</Text>
       </TouchableOpacity>
 
       {/* ─── BİLGİ MODALI ─────────────────────────────── */}
       <Modal visible={infoVisible} transparent animationType="slide" onRequestClose={() => setInfoVisible(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHandleBar} />
+        <View style={[styles.modalOverlay, { backgroundColor: colors.modalOverlay }]}>
+          <View style={[styles.modalCard, { backgroundColor: colors.modalCard, borderColor: colors.border }]}>
+            <View style={[styles.modalHandleBar, { backgroundColor: colors.handleBar }]} />
 
             <View style={styles.modalHeader}>
               <Ionicons name="desktop-outline" size={36} color={colors.accent} style={{ marginBottom: 12 }} />
-              <Text style={styles.modalTitle}>PC Sunucusu Kurulumu</Text>
-              <Text style={styles.modalSubtitle}>
-                Telefonu PC'ye bağlamak için bilgisayarınıza{'\n'}Teleremo sunucusunu kurmanız gerekiyor.
-              </Text>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>{t('mode.modalTitle')}</Text>
+              <Text style={[styles.modalSubtitle, { color: colors.textMuted }]}>{t('mode.modalSubtitle')}</Text>
             </View>
 
             <ScrollView style={styles.stepsScroll} showsVerticalScrollIndicator={false}>
               {[
-                { num: '1', icon: 'logo-github', text: 'GitHub sayfasına gidin ve "Teleremo Setup" dosyasını indirin.' },
-                { num: '2', icon: 'download-outline', text: 'İndirilen .exe dosyasını çalıştırın ve kurulumu tamamlayın.' },
-                { num: '3', icon: 'checkmark-circle-outline', text: 'Kurulum sonrası uygulama otomatik açılır ve sağ altta görev çubuğuna yerleşir.' },
-                { num: '4', icon: 'wifi-outline', text: 'Telefonunuzu ve PC\'nizi aynı Wi-Fi ağına bağlayın.' },
-                { num: '5', icon: 'link-outline', text: 'Bu uygulamada "PC\'ye Bağlan" seçeneğine girin ve "Cihaz Bul" ile bilgisayarınızı tarayın.' },
+                { num: '1', text: t('mode.step1') },
+                { num: '2', text: t('mode.step2') },
+                { num: '3', text: t('mode.step3') },
+                { num: '4', text: t('mode.step4') },
+                { num: '5', text: t('mode.step5') },
               ].map((step) => (
                 <View key={step.num} style={styles.stepRow}>
                   <View style={styles.stepNumBadge}>
                     <Text style={styles.stepNum}>{step.num}</Text>
                   </View>
-                  <Text style={styles.stepText}>{step.text}</Text>
+                  <Text style={[styles.stepText, { color: colors.textSecondary }]}>{step.text}</Text>
                 </View>
               ))}
             </ScrollView>
 
             <TouchableOpacity
               style={styles.githubBtn}
-              onPress={() => Linking.openURL(GITHUB_RELEASES_URL)}
+              onPress={() => Linking.openURL(PC_SETUP_URL)}
               activeOpacity={0.85}
             >
-              <Ionicons name="logo-github" size={20} color="#fff" style={{ marginRight: 8 }} />
-              <Text style={styles.githubBtnText}>GitHub'dan İndir</Text>
+              <Ionicons name="globe-outline" size={20} color="#fff" style={{ marginRight: 8 }} />
+              <Text style={styles.githubBtnText}>{t('mode.githubBtn')}</Text>
               <Ionicons name="open-outline" size={16} color="rgba(255,255,255,0.7)" style={{ marginLeft: 6 }} />
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.closeBtn} onPress={() => setInfoVisible(false)}>
-              <Text style={styles.closeBtnText}>Kapat</Text>
+              <Text style={[styles.closeBtnText, { color: colors.textMuted }]}>{t('mode.close')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -106,19 +117,16 @@ export const ModeSelectionScreen = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
     padding: 24,
     justifyContent: 'center',
   },
   headerTitle: {
-    color: colors.text,
     fontSize: 42,
     fontWeight: '900',
     textAlign: 'center',
     marginBottom: 8,
   },
   headerSubtitle: {
-    color: colors.textMuted,
     fontSize: 16,
     textAlign: 'center',
     marginBottom: 48,
@@ -127,34 +135,35 @@ const styles = StyleSheet.create({
     gap: 24,
   },
   card: {
-    backgroundColor: colors.surface,
     borderRadius: 24,
     padding: 32,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+  },
+  lightShadow: {
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.06,
+    shadowRadius: 18,
+    elevation: 3,
   },
   iconContainer: {
     width: 96,
     height: 96,
     borderRadius: 48,
-    backgroundColor: 'rgba(255,255,255,0.03)',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 20,
   },
   cardTitle: {
-    color: colors.text,
     fontSize: 22,
     fontWeight: 'bold',
     marginBottom: 8,
+    textAlign: 'center',
   },
   cardSubtitle: {
-    color: colors.textMuted,
     fontSize: 14,
+    textAlign: 'center',
   },
-
-  // ── Bilgi Butonu ─────────────────────────────
   infoBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -164,32 +173,25 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   infoBtnText: {
-    color: colors.accent,
     fontSize: 14,
     fontWeight: '500',
   },
-
-  // ── Modal ─────────────────────────────────────
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
     justifyContent: 'flex-end',
   },
   modalCard: {
-    backgroundColor: '#1E293B',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 24,
     paddingTop: 12,
     paddingBottom: 32,
     borderTopWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
     maxHeight: '90%',
   },
   modalHandleBar: {
     width: 40,
     height: 4,
-    backgroundColor: 'rgba(255,255,255,0.15)',
     borderRadius: 2,
     alignSelf: 'center',
     marginBottom: 20,
@@ -199,20 +201,16 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   modalTitle: {
-    color: '#fff',
     fontSize: 22,
     fontWeight: '800',
     textAlign: 'center',
     marginBottom: 8,
   },
   modalSubtitle: {
-    color: '#94A3B8',
     fontSize: 14,
     textAlign: 'center',
     lineHeight: 20,
   },
-
-  // ── Adımlar ───────────────────────────────────
   stepsScroll: {
     marginBottom: 20,
   },
@@ -240,13 +238,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   stepText: {
-    color: '#CBD5E1',
     fontSize: 14,
     lineHeight: 20,
     flex: 1,
   },
-
-  // ── GitHub Butonu ─────────────────────────────
   githubBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -262,16 +257,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 16,
   },
-
-  // ── Kapat ─────────────────────────────────────
   closeBtn: {
     paddingVertical: 12,
     alignItems: 'center',
   },
   closeBtnText: {
-    color: '#64748B',
     fontSize: 15,
     fontWeight: '500',
   },
 });
-

@@ -2,24 +2,27 @@ import React, { useRef } from 'react';
 import { View, StyleSheet, Text } from 'react-native';
 import { RemoteButton } from '../components/RemoteButton';
 import { sendCommand } from '../api/client';
-import { colors } from '../theme/colors';
+import { useTheme } from '../theme/useTheme';
+import { useTranslation } from '../i18n/useTranslation';
 
 export const MediaScreen = () => {
+  const { t } = useTranslation();
+  const { isDark, colors } = useTheme();
   const intervalRef = useRef<any>(null);
 
   const handleCommand = async (endpoint: string) => {
     try {
       await sendCommand(`media/${endpoint}`);
     } catch (e) {
-      // Hata yönetimi (gerekirse bir toast eklenebilir)
+      // Hata yönetimi
     }
   };
 
   const startRepeatingCommand = (endpoint: string) => {
-    handleCommand(endpoint); // İlk tıklandığında anında bir kez çalıştır
+    handleCommand(endpoint);
     intervalRef.current = setInterval(() => {
       handleCommand(endpoint);
-    }, 200); // Basılı tutulduğu sürece her 200 milisaniyede bir komut gönder
+    }, 200);
   };
 
   const stopRepeatingCommand = () => {
@@ -30,40 +33,47 @@ export const MediaScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={[styles.headerTitle, { marginBottom: 30 }]}>Medya Kontrolü</Text>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <Text style={[styles.headerTitle, { color: colors.text, marginBottom: 30 }]}>{t('media.title')}</Text>
 
       {/* Üst Kısım: Uygulama İçi Ses */}
       <View style={styles.row}>
-        <RemoteButton iconName="volume-medium-outline" label="Kıs" onPress={() => handleCommand('vol_down')} color={colors.text} style={styles.flexBtn} />
-        <RemoteButton iconName="volume-mute-outline" label="Sustur" onPress={() => handleCommand('mute')} color={colors.danger} style={styles.flexBtn} />
-        <RemoteButton iconName="volume-high-outline" label="Aç" onPress={() => handleCommand('vol_up')} color={colors.text} style={styles.flexBtn} />
+        <RemoteButton iconName="volume-medium-outline" label={t('media.volDown')} onPress={() => handleCommand('vol_down')} color={colors.text} style={styles.flexBtn} />
+        <RemoteButton iconName="volume-mute-outline" label={t('media.mute')} onPress={() => handleCommand('mute')} color={colors.danger} style={styles.flexBtn} />
+        <RemoteButton iconName="volume-high-outline" label={t('media.volUp')} onPress={() => handleCommand('vol_up')} color={colors.text} style={styles.flexBtn} />
       </View>
-      <Text style={styles.sectionLabel}>Uygulama Sesi</Text>
+      <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>{t('media.appVolume')}</Text>
 
       {/* Alt Kısım: Oynatma Kontrolleri */}
       <View style={styles.playbackContainer}>
-        <RemoteButton 
-          iconName="play-back-outline" 
-          label="Geri"
-          onPressIn={() => startRepeatingCommand('backward')} 
+        <RemoteButton
+          iconName="play-back-outline"
+          label={t('media.backward')}
+          onPressIn={() => startRepeatingCommand('backward')}
           onPressOut={stopRepeatingCommand}
-          color={colors.text} 
+          color={colors.text}
           style={styles.playbackBtn}
         />
-        <RemoteButton 
-          iconName="pause-circle-outline" 
+        <RemoteButton
+          iconName="pause-circle-outline"
           size="large"
-          onPress={() => handleCommand('play_pause')} 
-          color={colors.accent} 
-          style={styles.playPauseBtn}
+          onPress={() => handleCommand('play_pause')}
+          color={colors.accent}
+          style={[
+            styles.playPauseBtn,
+            {
+              backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#DFF5EC',
+              borderColor: colors.accent,
+              borderWidth: isDark ? 1 : 1.5,
+            },
+          ]}
         />
-        <RemoteButton 
-          iconName="play-forward-outline" 
-          label="İleri"
-          onPressIn={() => startRepeatingCommand('forward')} 
+        <RemoteButton
+          iconName="play-forward-outline"
+          label={t('media.forward')}
+          onPressIn={() => startRepeatingCommand('forward')}
           onPressOut={stopRepeatingCommand}
-          color={colors.text} 
+          color={colors.text}
           style={styles.playbackBtn}
         />
       </View>
@@ -74,21 +84,13 @@ export const MediaScreen = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
     padding: 24,
     justifyContent: 'center',
   },
   headerTitle: {
-    color: colors.text,
     fontSize: 28,
     fontWeight: 'bold',
     textAlign: 'center',
-  },
-  headerSubtitle: {
-    color: colors.textMuted,
-    fontSize: 14,
-    textAlign: 'center',
-    marginBottom: 40,
   },
   row: {
     flexDirection: 'row',
@@ -100,7 +102,6 @@ const styles = StyleSheet.create({
     marginHorizontal: 8,
   },
   sectionLabel: {
-    color: colors.textMuted,
     textAlign: 'center',
     marginBottom: 40,
     fontSize: 12,
@@ -122,7 +123,6 @@ const styles = StyleSheet.create({
     aspectRatio: 1,
     marginHorizontal: 10,
     borderRadius: 100,
-    backgroundColor: 'rgba(16, 185, 129, 0.15)', // Accent rengin transparan hali
-    borderColor: colors.accent,
-  }
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+  },
 });

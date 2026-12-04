@@ -1,4 +1,7 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
+import { AppLanguage } from '../i18n/translations';
+import { ThemeMode } from '../theme/colors';
+import { PersistedSettings } from './storage';
 
 export type AppMode = 'PC' | 'TV' | null;
 
@@ -7,6 +10,8 @@ interface SettingsState {
   savedTokens: Record<string, string>; // IP -> Token eşleşmesi
   appMode: AppMode;
   tvIp: string;
+  language: AppLanguage;
+  theme: ThemeMode;
 }
 
 const initialState: SettingsState = {
@@ -14,12 +19,22 @@ const initialState: SettingsState = {
   savedTokens: {},
   appMode: null,
   tvIp: '',
+  language: 'en',
+  theme: 'light',
 };
 
 const settingsSlice = createSlice({
   name: 'settings',
   initialState,
   reducers: {
+    hydrateSettings: (state, action: PayloadAction<PersistedSettings>) => {
+      const p = action.payload;
+      if (p.language) state.language = p.language;
+      if (p.theme) state.theme = p.theme;
+      if (p.serverIp !== undefined) state.serverIp = p.serverIp;
+      if (p.savedTokens) state.savedTokens = p.savedTokens;
+      if (p.tvIp !== undefined) state.tvIp = p.tvIp;
+    },
     setServerIp: (state, action: PayloadAction<string>) => {
       state.serverIp = action.payload;
     },
@@ -32,8 +47,14 @@ const settingsSlice = createSlice({
     setTvIp: (state, action: PayloadAction<string>) => {
       state.tvIp = action.payload;
     },
+    setLanguage: (state, action: PayloadAction<AppLanguage>) => {
+      state.language = action.payload;
+    },
+    setTheme: (state, action: PayloadAction<ThemeMode>) => {
+      state.theme = action.payload;
+    },
   },
 });
 
-export const { setServerIp, saveToken, setAppMode, setTvIp } = settingsSlice.actions;
+export const { hydrateSettings, setServerIp, saveToken, setAppMode, setTvIp, setLanguage, setTheme } = settingsSlice.actions;
 export default settingsSlice.reducer;
