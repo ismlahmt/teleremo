@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, Tray, Menu } = require('electron');
+const { app, BrowserWindow, globalShortcut, Tray, Menu, dialog } = require('electron');
 const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
@@ -572,6 +572,7 @@ function createWindow() {
 
 let tray = null;
 let mainWindow = null;
+let manualUpdateCheck = false;
 
 function createOrFocusWindow() {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -595,7 +596,18 @@ app.whenReady().then(() => {
         { label: 'Aç', click: () => createOrFocusWindow() },
         { type: 'separator' },
         { label: 'Güncellemeleri Denetle', click: () => {
-            try { autoUpdater.checkForUpdatesAndNotify(); } catch(e) { console.error('Güncelleme hatası:', e); }
+            manualUpdateCheck = true;
+            try {
+                autoUpdater.checkForUpdatesAndNotify().catch((e) => {
+                    manualUpdateCheck = false;
+                    console.error('Güncelleme hatası:', e);
+                    dialog.showErrorBox('Teleremo', 'Güncelleme denetlenemedi. İnternet bağlantınızı kontrol edin.');
+                });
+            } catch(e) {
+                manualUpdateCheck = false;
+                console.error('Güncelleme hatası:', e);
+                dialog.showErrorBox('Teleremo', 'Güncelleme denetlenemedi.');
+            }
         }},
         { label: 'Kapat', click: () => {
             app.isQuitting = true;
@@ -609,24 +621,47 @@ app.whenReady().then(() => {
     tray.on('double-click', () => createOrFocusWindow());
 
     // Auto Updater — hata yakalama ile
-    try {
-        autoUpdater.checkForUpdatesAndNotify();
-    } catch(e) {
-        console.error('Güncelleme kontrolü başarısız:', e);
-    }
-
     autoUpdater.on('error', (err) => {
         console.error('AutoUpdater hatası:', err);
+        if (manualUpdateCheck) {
+            manualUpdateCheck = false;
+            dialog.showErrorBox('Teleremo', 'Güncelleme sırasında bir hata oluştu.');
+        }
     });
 
-    autoUpdater.on('update-available', () => {
-        console.log('Güncelleme bulundu, indiriliyor...');
+    autoUpdater.on('update-not-available', () => {
+        if (manualUpdateCheck) {
+            manualUpdateCheck = false;
+            dialog.showMessageBox({
+                type: 'info',
+                title: 'Teleremo',
+                message: `Şu anda en güncel sürümü kullanıyorsunuz (${app.getVersion()}).`
+            });
+        }
+    });
+
+    autoUpdater.on('update-available', (info) => {
+        console.log('Güncelleme bulundu, indiriliyor...', info?.version);
+        if (manualUpdateCheck) {
+            manualUpdateCheck = false;
+            dialog.showMessageBox({
+                type: 'info',
+                title: 'Teleremo',
+                message: `Yeni sürüm bulundu (${info?.version || ''}). Arka planda indiriliyor; bitince otomatik kurulacaktır.`
+            });
+        }
     });
 
     autoUpdater.on('update-downloaded', () => {
         console.log('Güncelleme indirildi, kuruluma geçiliyor...');
         autoUpdater.quitAndInstall();
     });
+
+    try {
+        autoUpdater.checkForUpdatesAndNotify().catch((e) => console.error('Güncelleme kontrolü başarısız:', e));
+    } catch(e) {
+        console.error('Güncelleme kontrolü başarısız:', e);
+    }
 
     mainWindow = createWindow();
 
