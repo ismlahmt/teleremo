@@ -654,7 +654,12 @@ app.whenReady().then(() => {
 
     autoUpdater.on('update-downloaded', () => {
         console.log('Güncelleme indirildi, kuruluma geçiliyor...');
-        autoUpdater.quitAndInstall();
+        app.isQuitting = true;
+        autoUpdater.quitAndInstall(true, true);
+    });
+
+    app.on('before-quit', () => {
+        app.isQuitting = true;
     });
 
     try {
