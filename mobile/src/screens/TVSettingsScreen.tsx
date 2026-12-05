@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import {
   View, StyleSheet, Text, TouchableOpacity,
-  ActivityIndicator, FlatList, Modal, TextInput, ScrollView
+  ActivityIndicator, FlatList, Modal, TextInput, ScrollView, useWindowDimensions
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
 import { setTvIp } from '../store/settingsSlice';
 import { RootState } from '../store';
@@ -23,6 +24,9 @@ export const TVSettingsScreen = () => {
   const dispatch = useDispatch();
   const { t } = useTranslation();
   const { isDark, colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isNarrow = width < 360;
   const currentTvIp = useSelector((state: RootState) => state.settings.tvIp);
 
   const [scanning, setScanning] = useState(false);
@@ -197,10 +201,17 @@ export const TVSettingsScreen = () => {
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={styles.scrollContent}
+      contentContainerStyle={[
+        styles.scrollContent,
+        {
+          paddingTop: Math.max(insets.top, 12) + 12,
+          paddingBottom: 32,
+          paddingHorizontal: isNarrow ? 16 : 24,
+        },
+      ]}
       showsVerticalScrollIndicator={false}
     >
-      <Text style={[styles.headerTitle, { color: colors.text }]}>{t('tvSettings.title')}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.headerTitle, { color: colors.text }]}>{t('tvSettings.title')}</Text>
 
       {currentTvIp ? (
         <View style={styles.currentIpCard}>
@@ -267,11 +278,11 @@ export const TVSettingsScreen = () => {
               />
             </View>
             <TouchableOpacity
-              style={[styles.button, { backgroundColor: colors.primary, paddingHorizontal: 20 }]}
+              style={[styles.button, { backgroundColor: colors.primary, paddingHorizontal: isNarrow ? 14 : 20, flexShrink: 0 }]}
               onPress={() => handleConnect({ ip: manualIp, name: t('tvSettings.unknownTv') })}
               disabled={loading || manualIp.length < 7}
             >
-              <Text style={styles.buttonText}>{t('tvSettings.connect')}</Text>
+              <Text numberOfLines={1} style={styles.buttonText}>{t('tvSettings.connect')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -353,7 +364,6 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    padding: 24,
     justifyContent: 'center',
   },
   headerTitle: {

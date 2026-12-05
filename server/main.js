@@ -1,5 +1,6 @@
 const { app, BrowserWindow, globalShortcut, Tray, Menu } = require('electron');
 const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const { autoUpdater } = require('electron-updater');
 const cors = require('cors');
@@ -12,7 +13,16 @@ const os = require('os');
 const server = express();
 const port = 3000;
 
-server.use(cors());
+server.disable('x-powered-by');
+server.use(cors({
+    origin: (origin, callback) => {
+        // Native mobil istemciler (Origin yok) ve Electron UI (file:// / null) serbest; tarayıcı web siteleri engelli
+        if (!origin || origin === 'null' || origin.startsWith('file://')) {
+            return callback(null, true);
+        }
+        return callback(null, false);
+    }
+}));
 server.use(express.json());
 
 let CURRENT_PIN = '';
@@ -21,7 +31,7 @@ let pinExpiresAt = 0;
 
 function generatePin() {
     PREVIOUS_PIN = CURRENT_PIN;
-    CURRENT_PIN = Math.floor(1000 + Math.random() * 9000).toString();
+    CURRENT_PIN = crypto.randomInt(1000, 10000).toString();
     pinExpiresAt = Date.now() + 30000;
 }
 
@@ -35,11 +45,55 @@ setInterval(() => {
     }
 }, 500);
 
-// Masaüstü UI için PIN endpoint'i
+function isLoopbackIp(remoteAddress) {
+    return remoteAddress === '127.0.0.1' || remoteAddress === '::1' || remoteAddress === '::ffff:127.0.0.1';
+}
+
+// Masaüstü UI için PIN ve mod endpoint'leri (yalnızca bu bilgisayardan erişilebilir)
 server.get('/api/pin', (req, res) => {
+    const remoteIp = req.socket?.remoteAddress || req.ip || '';
+    if (!isLoopbackIp(remoteIp)) {
+        return res.status(403).json({ success: false, message: 'Forbidden' });
+    }
     res.json({
         pin: CURRENT_PIN,
-        timeRemaining: Math.max(0, pinExpiresAt - Date.now())
+        timeRemaining: Math.max(0, pinExpiresAt - Date.now()),
+        connectionMode,
+        connectedCount: VALID_TOKENS.size
+    });
+});
+
+server.post('/api/mode', (req, res) => {
+    const remoteIp = req.socket?.remoteAddress || req.ip || '';
+    if (!isLoopbackIp(remoteIp)) {
+        return res.status(403).json({ success: false, message: 'Forbidden' });
+    }
+    const nextMode = req.body?.mode;
+    if (nextMode !== 'single' && nextMode !== 'multi') {
+        return res.status(400).json({ success: false, message: 'Invalid mode' });
+    }
+    const previousMode = connectionMode;
+    connectionMode = nextMode;
+    if (nextMode === 'single' && previousMode !== 'single') {
+        VALID_TOKENS.clear();
+    }
+    res.json({
+        success: true,
+        connectionMode,
+        connectedCount: VALID_TOKENS.size
+    });
+});
+
+server.post('/api/disconnect_all', (req, res) => {
+    const remoteIp = req.socket?.remoteAddress || req.ip || '';
+    if (!isLoopbackIp(remoteIp)) {
+        return res.status(403).json({ success: false, message: 'Forbidden' });
+    }
+    VALID_TOKENS.clear();
+    res.json({
+        success: true,
+        connectionMode,
+        connectedCount: 0
     });
 });
 
@@ -60,34 +114,325 @@ server.get('/api/discovery', (req, res) => {
     res.json({
         hostname: os.hostname(),
         ip: getLocalIp(),
-        requiresAuth: true
+        requiresAuth: true,
+        serverTime: Date.now()
     });
 });
 
-// Kimlik Doğrulama Middleware
-const VALID_TOKENS = [];
+// Kimlik Doğrulama, X25519 Eşleşme & HMAC İstek İmzalama
+const VALID_TOKENS = new Map(); // tokenId -> { ip, secret, createdAt }
+const PAIR_CHALLENGES = new Map(); // challenge -> { ip, privateKey, expiresAt }
+const USED_NONCES = new Map(); // `${tokenId}:${nonce}` -> expiresAt
+const MAX_TOKENS = 50;
+const CHALLENGE_TTL_MS = 60000;
+const MAX_CLOCK_DRIFT_MS = 30000;
+const X25519_SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');
+let connectionMode = 'single'; // 'single' (varsayılan) | 'multi'
+const FAILED_ATTEMPTS = new Map();
+const MAX_FAILED_ATTEMPTS = 5;
+const ATTEMPT_WINDOW_MS = 60000;
+const LOCKOUT_MS = 60000;
+
+function getClientKey(req) {
+    return req.socket?.remoteAddress || req.ip || 'unknown';
+}
+
+function getLockoutRemainingSeconds(clientKey) {
+    const record = FAILED_ATTEMPTS.get(clientKey);
+    if (!record) return 0;
+    const now = Date.now();
+    if (record.lockedUntil && now < record.lockedUntil) {
+        return Math.ceil((record.lockedUntil - now) / 1000);
+    }
+    if (now - record.firstAttemptAt > ATTEMPT_WINDOW_MS) {
+        FAILED_ATTEMPTS.delete(clientKey);
+    }
+    return 0;
+}
+
+function recordFailedAttempt(clientKey) {
+    const now = Date.now();
+    let record = FAILED_ATTEMPTS.get(clientKey);
+    if (!record || now - record.firstAttemptAt > ATTEMPT_WINDOW_MS) {
+        record = { count: 1, firstAttemptAt: now, lockedUntil: 0 };
+    } else {
+        record.count += 1;
+    }
+    if (record.count >= MAX_FAILED_ATTEMPTS) {
+        record.lockedUntil = now + LOCKOUT_MS;
+    }
+    FAILED_ATTEMPTS.set(clientKey, record);
+
+    if (FAILED_ATTEMPTS.size > 500) {
+        for (const [k, v] of FAILED_ATTEMPTS.entries()) {
+            if (now > v.lockedUntil && now - v.firstAttemptAt > ATTEMPT_WINDOW_MS) {
+                FAILED_ATTEMPTS.delete(k);
+            }
+        }
+    }
+    return record.lockedUntil > now ? Math.ceil((record.lockedUntil - now) / 1000) : 0;
+}
+
+function isValidPin(providedPin) {
+    if (typeof providedPin !== 'string' || !/^\d{4}$/.test(providedPin)) {
+        return false;
+    }
+    if (providedPin === CURRENT_PIN) return true;
+    return PREVIOUS_PIN !== '' && providedPin === PREVIOUS_PIN;
+}
+
+function hasOtherConnectedDevice(clientKey) {
+    for (const entry of VALID_TOKENS.values()) {
+        if (entry.ip !== clientKey) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function revokeTokensForIp(clientKey) {
+    for (const [token, entry] of VALID_TOKENS.entries()) {
+        if (entry.ip === clientKey) {
+            VALID_TOKENS.delete(token);
+        }
+    }
+}
+
+function issueToken(clientKey) {
+    revokeTokensForIp(clientKey);
+    const tokenId = crypto.randomBytes(16).toString('hex');
+    const secret = crypto.randomBytes(32).toString('hex');
+    while (VALID_TOKENS.size >= MAX_TOKENS) {
+        const oldest = VALID_TOKENS.keys().next().value;
+        VALID_TOKENS.delete(oldest);
+    }
+    VALID_TOKENS.set(tokenId, { ip: clientKey, secret, createdAt: Date.now() });
+    return { tokenId, secret };
+}
+
+function pruneChallengesAndNonces(now) {
+    if (PAIR_CHALLENGES.size > 50) {
+        for (const [k, v] of PAIR_CHALLENGES.entries()) {
+            if (now >= v.expiresAt) PAIR_CHALLENGES.delete(k);
+        }
+    }
+    if (USED_NONCES.size > 300) {
+        for (const [k, exp] of USED_NONCES.entries()) {
+            if (now >= exp) USED_NONCES.delete(k);
+        }
+    }
+}
+
+function computeX25519SharedHex(privateKey, clientPubHex) {
+    if (typeof clientPubHex !== 'string' || !/^[0-9a-f]{64}$/i.test(clientPubHex)) {
+        return null;
+    }
+    try {
+        const peerPubKey = crypto.createPublicKey({
+            key: Buffer.concat([X25519_SPKI_PREFIX, Buffer.from(clientPubHex, 'hex')]),
+            format: 'der',
+            type: 'spki'
+        });
+        const shared = crypto.diffieHellman({ privateKey, publicKey: peerPubKey });
+        const hex = shared.toString('hex');
+        if (/^0+$/.test(hex)) return null;
+        return hex;
+    } catch {
+        return null;
+    }
+}
+
+function xorBuffers(a, b) {
+    const len = Math.min(a.length, b.length);
+    const out = Buffer.alloc(len);
+    for (let i = 0; i < len; i++) {
+        out[i] = a[i] ^ b[i];
+    }
+    return out;
+}
+
+function verifySignedPinProof(sharedSecretHex, challenge, pinProofHex) {
+    if (typeof pinProofHex !== 'string' || !/^[0-9a-f]{64}$/i.test(pinProofHex)) {
+        return false;
+    }
+    const providedBuf = Buffer.from(pinProofHex, 'hex');
+    const sharedBuf = Buffer.from(sharedSecretHex, 'hex');
+    const candidates = [CURRENT_PIN];
+    if (PREVIOUS_PIN !== '') candidates.push(PREVIOUS_PIN);
+
+    for (const candidate of candidates) {
+        if (!isValidPin(candidate)) continue;
+        const expected = crypto
+            .createHmac('sha256', sharedBuf)
+            .update(`PIN:${candidate}:${challenge}`)
+            .digest();
+        if (expected.length === providedBuf.length && crypto.timingSafeEqual(expected, providedBuf)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 const requirePin = (req, res, next) => {
-    const providedToken = req.headers['x-auth-token'];
-    if (providedToken && VALID_TOKENS.includes(providedToken)) {
-        return next();
+    const clientKey = getClientKey(req);
+    const lockoutSec = getLockoutRemainingSeconds(clientKey);
+    if (lockoutSec > 0) {
+        return res.status(429).json({
+            success: false,
+            message: 'Çok fazla hatalı deneme! Lütfen bekleyin.',
+            retryAfterSeconds: lockoutSec
+        });
     }
 
-    const providedPin = req.headers['x-auth-pin'];
-    if (providedPin === CURRENT_PIN || providedPin === PREVIOUS_PIN) {
-        return next();
+    const tokenId = req.headers['x-auth-id'];
+    const tsRaw = req.headers['x-auth-ts'];
+    const nonce = req.headers['x-auth-nonce'];
+    const sigHex = req.headers['x-auth-sig'];
+
+    const entry = typeof tokenId === 'string' ? VALID_TOKENS.get(tokenId) : null;
+    const tsNum = Number(tsRaw);
+    const now = Date.now();
+
+    if (
+        entry &&
+        typeof nonce === 'string' &&
+        nonce.length > 0 &&
+        nonce.length <= 64 &&
+        typeof sigHex === 'string' &&
+        /^[0-9a-f]{64}$/i.test(sigHex) &&
+        Number.isFinite(tsNum)
+    ) {
+        const expectedSig = crypto
+            .createHmac('sha256', Buffer.from(entry.secret, 'hex'))
+            .update(`${req.method.toUpperCase()}:${req.originalUrl}:${tsRaw}:${nonce}`)
+            .digest();
+
+        if (crypto.timingSafeEqual(expectedSig, Buffer.from(sigHex, 'hex'))) {
+            if (Math.abs(now - tsNum) > MAX_CLOCK_DRIFT_MS) {
+                return res.status(401).json({
+                    success: false,
+                    code: 'TIMESTAMP_EXPIRED',
+                    serverTime: now,
+                    message: 'İstek zaman aşımına uğradı.'
+                });
+            }
+            pruneChallengesAndNonces(now);
+            const nonceKey = `${tokenId}:${nonce}`;
+            if (!USED_NONCES.has(nonceKey)) {
+                USED_NONCES.set(nonceKey, now + MAX_CLOCK_DRIFT_MS);
+                FAILED_ATTEMPTS.delete(clientKey);
+                entry.ip = clientKey;
+                return next();
+            }
+        }
+    }
+
+    const lockedFor = recordFailedAttempt(clientKey);
+    if (lockedFor > 0) {
+        return res.status(429).json({
+            success: false,
+            message: 'Çok fazla hatalı deneme! 1 dakika bekleyin.',
+            retryAfterSeconds: lockedFor
+        });
     }
     return res.status(401).json({ success: false, message: 'Yetkisiz erişim!' });
 };
 
-// Eşleşme (Pairing) Endpoint'i
+// Ephemeral X25519 Eşleşme Başlangıcı (Challenge)
+server.get('/api/pair/challenge', (req, res) => {
+    const clientKey = getClientKey(req);
+    const lockoutSec = getLockoutRemainingSeconds(clientKey);
+    if (lockoutSec > 0) {
+        return res.status(429).json({
+            success: false,
+            message: 'Çok fazla hatalı deneme! Lütfen bekleyin.',
+            retryAfterSeconds: lockoutSec
+        });
+    }
+
+    const now = Date.now();
+    pruneChallengesAndNonces(now);
+
+    let activeForIp = 0;
+    for (const item of PAIR_CHALLENGES.values()) {
+        if (item.ip === clientKey && now < item.expiresAt) activeForIp++;
+    }
+    if (activeForIp >= 10 || PAIR_CHALLENGES.size >= 200) {
+        for (const [k, v] of PAIR_CHALLENGES.entries()) {
+            if (v.ip === clientKey) {
+                PAIR_CHALLENGES.delete(k);
+                break;
+            }
+        }
+    }
+
+    const challenge = crypto.randomBytes(16).toString('hex');
+    const kp = crypto.generateKeyPairSync('x25519');
+    const serverPub = kp.publicKey.export({ type: 'spki', format: 'der' }).subarray(12).toString('hex');
+    PAIR_CHALLENGES.set(challenge, {
+        ip: clientKey,
+        privateKey: kp.privateKey,
+        expiresAt: now + CHALLENGE_TTL_MS
+    });
+
+    return res.json({
+        challenge,
+        serverPub,
+        serverTime: now
+    });
+});
+
+// Eşleşme (Pairing) Endpoint'i (Şifreli X25519 + HMAC Kanıtı)
 server.post('/api/verify_pin', (req, res) => {
-    const providedPin = req.headers['x-auth-pin'];
-    if (providedPin === CURRENT_PIN || providedPin === PREVIOUS_PIN) {
-        // Doğru PIN girildiğinde kalıcı bir token oluştur
-        const token = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-        VALID_TOKENS.push(token);
-        return res.json({ success: true, token });
+    const clientKey = getClientKey(req);
+    const lockoutSec = getLockoutRemainingSeconds(clientKey);
+    if (lockoutSec > 0) {
+        return res.status(429).json({
+            success: false,
+            message: 'Çok fazla hatalı deneme! Lütfen bekleyin.',
+            retryAfterSeconds: lockoutSec
+        });
+    }
+
+    const { challenge, clientPub, pinProof } = req.body || {};
+    const now = Date.now();
+    const challengeEntry = typeof challenge === 'string' ? PAIR_CHALLENGES.get(challenge) : null;
+    if (challengeEntry) {
+        PAIR_CHALLENGES.delete(challenge);
+    }
+
+    const sharedSecretHex =
+        challengeEntry && challengeEntry.ip === clientKey && now < challengeEntry.expiresAt
+            ? computeX25519SharedHex(challengeEntry.privateKey, clientPub)
+            : null;
+
+    if (sharedSecretHex && verifySignedPinProof(sharedSecretHex, challenge, pinProof)) {
+        FAILED_ATTEMPTS.delete(clientKey);
+        if (connectionMode === 'single' && VALID_TOKENS.size >= 1 && hasOtherConnectedDevice(clientKey)) {
+            return res.status(403).json({
+                success: false,
+                code: 'SINGLE_DEVICE_LOCKED',
+                message: 'Tek cihaz modu aktif! Başka bir cihaz zaten bağlı.'
+            });
+        }
+        const { tokenId, secret } = issueToken(clientKey);
+        const keyMask = crypto.createHash('sha256').update(`${sharedSecretHex}:${challenge}:key`).digest();
+        const encryptedKey = xorBuffers(Buffer.from(secret, 'hex'), keyMask).toString('hex');
+        return res.json({
+            success: true,
+            tokenId,
+            encryptedKey,
+            serverTime: now
+        });
+    }
+
+    const lockedFor = recordFailedAttempt(clientKey);
+    if (lockedFor > 0) {
+        return res.status(429).json({
+            success: false,
+            message: 'Çok fazla hatalı deneme! 1 dakika bekleyin.',
+            retryAfterSeconds: lockedFor
+        });
     }
     return res.status(401).json({ success: false, message: 'Hatalı PIN Kodu!' });
 });
@@ -204,7 +549,7 @@ server.listen(port, '0.0.0.0', () => {
 function createWindow() {
     const win = new BrowserWindow({
         width: 400,
-        height: 500,
+        height: 560,
         resizable: false,
         autoHideMenuBar: true,
         webPreferences: {

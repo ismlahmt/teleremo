@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, Text, ScrollView, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, Text, ScrollView, TouchableOpacity, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSelector } from 'react-redux';
 import { RootState } from '../store';
 import { tvClient } from '../api/tvClient';
@@ -10,6 +11,10 @@ import { useTranslation } from '../i18n/useTranslation';
 export const TVRemoteScreen = () => {
   const { t } = useTranslation();
   const { isDark, colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isNarrow = width < 360;
+  const dpadSize = isNarrow ? 176 : 200;
   const tvIp = useSelector((state: RootState) => state.settings.tvIp);
   const [connected, setConnected] = useState(false);
 
@@ -64,7 +69,16 @@ export const TVRemoteScreen = () => {
   );
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(insets.top, 12) + 12,
+          paddingHorizontal: isNarrow ? 14 : 24,
+        },
+      ]}
+    >
 
       {/* Üst Kısım: Güç, Kaynak */}
       <View style={styles.row}>
@@ -97,7 +111,7 @@ export const TVRemoteScreen = () => {
       </View>
 
       {/* Ses ve Kanal Kontrolleri */}
-      <View style={styles.volChContainer}>
+      <View style={[styles.volChContainer, { gap: isNarrow ? 12 : 24 }]}>
         <View style={[styles.rocker, { backgroundColor: colors.surface, borderColor: colors.border }, !isDark && styles.lightBtnShadow]}>
           <TouchableOpacity style={styles.rockerBtn} onPress={() => handleCommand('KEY_VOLUP')}>
             <Ionicons name="add" size={26} color={colors.text} />
@@ -142,7 +156,7 @@ export const TVRemoteScreen = () => {
           <RemoteBtn text="INFO" onPress={() => handleCommand('KEY_INFO')} flex={1} height={44} style={{ borderRadius: 22 }} />
         </View>
 
-        <View style={[styles.dpadOuter, { backgroundColor: colors.surface, borderColor: colors.border }, !isDark && styles.lightBtnShadow]}>
+        <View style={[styles.dpadOuter, { width: dpadSize, height: dpadSize, borderRadius: dpadSize / 2, backgroundColor: colors.surface, borderColor: colors.border }, !isDark && styles.lightBtnShadow]}>
           <View style={styles.dpadRow}>
             <TouchableOpacity style={styles.dpadBtn} onPress={() => handleCommand('KEY_UP')}>
               <Ionicons name="chevron-up" size={32} color={colors.text} />
@@ -206,9 +220,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    padding: 24,
-    paddingTop: 40,
-    paddingBottom: 120,
+    paddingBottom: 40,
     alignItems: 'center',
   },
   sectionContainer: {

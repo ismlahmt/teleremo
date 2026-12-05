@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Modal, Linking, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Modal, Linking, ScrollView, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDispatch } from 'react-redux';
 import { setAppMode } from '../store/settingsSlice';
 import { useTheme } from '../theme/useTheme';
@@ -13,62 +14,172 @@ export const ModeSelectionScreen = () => {
   const dispatch = useDispatch();
   const { t } = useTranslation();
   const { isDark, colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const [infoVisible, setInfoVisible] = useState(false);
+
+  const usableHeight = height - insets.top - insets.bottom;
+  const isCompact = usableHeight < 680;
+  const isVeryCompact = usableHeight < 590;
+  const isNarrow = width < 360;
+  const iconBoxSize = isVeryCompact ? 62 : isCompact ? 76 : 92;
+  const iconGlyphSize = isVeryCompact ? 32 : isCompact ? 40 : 46;
 
   const handleSelectMode = (mode: 'PC' | 'TV') => {
     dispatch(setAppMode(mode));
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <LanguageQuickActions />
-      <Text style={[styles.headerTitle, { color: colors.text }]}>Teleremo</Text>
-      <Text style={[styles.headerSubtitle, { color: colors.textMuted }]}>{t('mode.subtitle')}</Text>
-
-      <View style={styles.cardsContainer}>
-        <TouchableOpacity
-          style={[
-            styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadowColor },
-            !isDark && styles.lightShadow,
-          ]}
-          activeOpacity={0.8}
-          onPress={() => handleSelectMode('PC')}
-        >
-          <View style={[styles.iconContainer, { backgroundColor: colors.surfaceSubtle }]}>
-            <Ionicons name="desktop-outline" size={48} color={colors.primary} />
-          </View>
-          <Text style={[styles.cardTitle, { color: colors.text }]}>{t('mode.pcTitle')}</Text>
-          <Text style={[styles.cardSubtitle, { color: colors.textMuted }]}>{t('mode.pcSubtitle')}</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[
-            styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadowColor },
-            !isDark && styles.lightShadow,
-          ]}
-          activeOpacity={0.8}
-          onPress={() => handleSelectMode('TV')}
-        >
-          <View style={[styles.iconContainer, { backgroundColor: colors.surfaceSubtle }]}>
-            <Ionicons name="tv-outline" size={48} color={colors.accent} />
-          </View>
-          <Text style={[styles.cardTitle, { color: colors.text }]}>{t('mode.tvTitle')}</Text>
-          <Text style={[styles.cardSubtitle, { color: colors.textMuted }]}>{t('mode.tvSubtitle')}</Text>
-        </TouchableOpacity>
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <View
+        style={[
+          styles.topBar,
+          {
+            paddingTop: Math.max(insets.top, 12) + 8,
+            paddingHorizontal: isNarrow ? 16 : 20,
+          },
+        ]}
+      >
+        <LanguageQuickActions inline />
       </View>
 
-      {/* PC Kurulumu Bilgi Butonu */}
-      <TouchableOpacity style={styles.infoBtn} onPress={() => setInfoVisible(true)} activeOpacity={0.7}>
-        <Ionicons name="information-circle-outline" size={18} color={colors.accentText} />
-        <Text style={[styles.infoBtnText, { color: colors.accentText }]}>{t('mode.infoBtn')}</Text>
-      </TouchableOpacity>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingHorizontal: isNarrow ? 16 : 24,
+            paddingTop: isVeryCompact ? 6 : 12,
+            paddingBottom: Math.max(insets.bottom, 16) + 12,
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={[
+            styles.headerTitle,
+            {
+              color: colors.text,
+              fontSize: isVeryCompact ? 30 : isCompact ? 36 : 42,
+              marginBottom: isVeryCompact ? 4 : 8,
+            },
+          ]}
+        >
+          Teleremo
+        </Text>
+        <Text
+          style={[
+            styles.headerSubtitle,
+            {
+              color: colors.textMuted,
+              fontSize: isVeryCompact ? 14 : 16,
+              marginBottom: isVeryCompact ? 16 : isCompact ? 26 : 40,
+            },
+          ]}
+        >
+          {t('mode.subtitle')}
+        </Text>
+
+        <View style={[styles.cardsContainer, { gap: isVeryCompact ? 12 : isCompact ? 16 : 22 }]}>
+          <TouchableOpacity
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                shadowColor: colors.shadowColor,
+                paddingVertical: isVeryCompact ? 16 : isCompact ? 22 : 30,
+                paddingHorizontal: isNarrow ? 16 : 24,
+              },
+              !isDark && styles.lightShadow,
+            ]}
+            activeOpacity={0.8}
+            onPress={() => handleSelectMode('PC')}
+          >
+            <View
+              style={[
+                styles.iconContainer,
+                {
+                  backgroundColor: colors.surfaceSubtle,
+                  width: iconBoxSize,
+                  height: iconBoxSize,
+                  borderRadius: iconBoxSize / 2,
+                  marginBottom: isVeryCompact ? 10 : isCompact ? 14 : 18,
+                },
+              ]}
+            >
+              <Ionicons name="desktop-outline" size={iconGlyphSize} color={colors.primary} />
+            </View>
+            <Text style={[styles.cardTitle, { color: colors.text, fontSize: isVeryCompact ? 18 : 21 }]}>
+              {t('mode.pcTitle')}
+            </Text>
+            <Text style={[styles.cardSubtitle, { color: colors.textMuted }]}>{t('mode.pcSubtitle')}</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                shadowColor: colors.shadowColor,
+                paddingVertical: isVeryCompact ? 16 : isCompact ? 22 : 30,
+                paddingHorizontal: isNarrow ? 16 : 24,
+              },
+              !isDark && styles.lightShadow,
+            ]}
+            activeOpacity={0.8}
+            onPress={() => handleSelectMode('TV')}
+          >
+            <View
+              style={[
+                styles.iconContainer,
+                {
+                  backgroundColor: colors.surfaceSubtle,
+                  width: iconBoxSize,
+                  height: iconBoxSize,
+                  borderRadius: iconBoxSize / 2,
+                  marginBottom: isVeryCompact ? 10 : isCompact ? 14 : 18,
+                },
+              ]}
+            >
+              <Ionicons name="tv-outline" size={iconGlyphSize} color={colors.accent} />
+            </View>
+            <Text style={[styles.cardTitle, { color: colors.text, fontSize: isVeryCompact ? 18 : 21 }]}>
+              {t('mode.tvTitle')}
+            </Text>
+            <Text style={[styles.cardSubtitle, { color: colors.textMuted }]}>{t('mode.tvSubtitle')}</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* PC Kurulumu Bilgi Butonu */}
+        <TouchableOpacity
+          style={[styles.infoBtn, { marginTop: isVeryCompact ? 12 : isCompact ? 18 : 28 }]}
+          onPress={() => setInfoVisible(true)}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="information-circle-outline" size={18} color={colors.accentText} />
+          <Text style={[styles.infoBtnText, { color: colors.accentText }]}>{t('mode.infoBtn')}</Text>
+        </TouchableOpacity>
+      </ScrollView>
 
       {/* ─── BİLGİ MODALI ─────────────────────────────── */}
       <Modal visible={infoVisible} transparent animationType="slide" onRequestClose={() => setInfoVisible(false)}>
         <View style={[styles.modalOverlay, { backgroundColor: colors.modalOverlay }]}>
-          <View style={[styles.modalCard, { backgroundColor: colors.modalCard, borderColor: colors.border }]}>
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: colors.modalCard,
+                borderColor: colors.border,
+                maxHeight: Math.round(height * 0.88),
+                paddingBottom: Math.max(insets.bottom + 12, 24),
+              },
+            ]}
+          >
             <View style={[styles.modalHandleBar, { backgroundColor: colors.handleBar }]} />
 
             <View style={styles.modalHeader}>
@@ -115,28 +226,32 @@ export const ModeSelectionScreen = () => {
 };
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    padding: 24,
+  },
+  topBar: {
+    alignItems: 'flex-end',
+    paddingBottom: 4,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: 42,
     fontWeight: '900',
     textAlign: 'center',
-    marginBottom: 8,
   },
   headerSubtitle: {
-    fontSize: 16,
     textAlign: 'center',
-    marginBottom: 48,
   },
   cardsContainer: {
-    gap: 24,
+    width: '100%',
   },
   card: {
     borderRadius: 24,
-    padding: 32,
     alignItems: 'center',
     borderWidth: 1,
   },
@@ -147,28 +262,22 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   iconContainer: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 20,
   },
   cardTitle: {
-    fontSize: 22,
     fontWeight: 'bold',
-    marginBottom: 8,
+    marginBottom: 6,
     textAlign: 'center',
   },
   cardSubtitle: {
-    fontSize: 14,
+    fontSize: 13.5,
     textAlign: 'center',
   },
   infoBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 32,
     padding: 10,
     gap: 6,
   },

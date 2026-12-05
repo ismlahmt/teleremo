@@ -89,17 +89,17 @@
         }
 
         h1 {
-            font-size: 22px;
+            font-size: 21px;
             font-weight: 700;
-            margin: 0 0 34px;
+            margin: 0 0 22px;
             color: var(--text);
             letter-spacing: 0.3px;
         }
 
         .timer-container {
             position: relative;
-            width: 240px;
-            height: 240px;
+            width: 212px;
+            height: 212px;
             margin: 0 auto;
         }
 
@@ -132,7 +132,7 @@
             top: 50%;
             left: 50%;
             transform: translate(-50%, -50%);
-            font-size: 54px;
+            font-size: 48px;
             font-weight: 800;
             letter-spacing: 6px;
             text-shadow: 0 4px 12px rgba(16, 185, 129, 0.28);
@@ -140,10 +140,107 @@
         }
 
         .footer {
-            margin-top: 34px;
+            margin-top: 18px;
             color: var(--text-muted);
-            font-size: 13.5px;
-            line-height: 1.5;
+            font-size: 13px;
+            line-height: 1.45;
+        }
+
+        .mode-card {
+            margin-top: 18px;
+            width: 320px;
+            margin-left: auto;
+            margin-right: auto;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .mode-switch {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+        }
+
+        .mode-btn {
+            border: 1px solid transparent;
+            background: transparent;
+            color: var(--text-muted);
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 8px 6px;
+            border-radius: 10px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .mode-btn:hover {
+            background: var(--btn-hover);
+            color: var(--text);
+        }
+
+        .mode-btn.active {
+            background: rgba(16, 185, 129, 0.14);
+            border-color: rgba(16, 185, 129, 0.35);
+            color: #10B981;
+        }
+
+        .mode-status-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 2px 6px;
+            font-size: 11.5px;
+            color: var(--text-muted);
+        }
+
+        .mode-status-left {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .status-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--text-muted);
+            opacity: 0.45;
+        }
+
+        .status-dot.connected {
+            background: #10B981;
+            opacity: 1;
+        }
+
+        .disconnect-btn {
+            border: none;
+            background: rgba(239, 68, 68, 0.12);
+            color: #EF4444;
+            font-family: inherit;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 3px 8px;
+            border-radius: 999px;
+            cursor: pointer;
+            display: none;
+        }
+
+        .disconnect-btn.visible {
+            display: inline-block;
+        }
+
+        .disconnect-btn:hover {
+            background: rgba(239, 68, 68, 0.2);
         }
     </style>
 </head>
@@ -171,23 +268,45 @@
         <div class="footer" id="footerText">
             Enter this code on your phone<br>to connect.
         </div>
+
+        <div class="mode-card">
+            <div class="mode-switch">
+                <button id="singleModeBtn" class="mode-btn active" type="button">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    <span id="singleModeLabel">Single Device</span>
+                </button>
+                <button id="multiModeBtn" class="mode-btn" type="button">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    <span id="multiModeLabel">Everyone</span>
+                </button>
+            </div>
+            <div class="mode-status-row">
+                <span class="mode-status-left">
+                    <span id="connDot" class="status-dot"></span>
+                    <span id="connStatusText">No devices connected</span>
+                </span>
+                <button id="disconnectBtn" class="disconnect-btn" type="button">Disconnect</button>
+            </div>
+        </div>
     </div>
 
     <script>
         const LANGS = ['en', 'tr', 'zh', 'nl', 'es', 'fr'];
         const LABELS = {
-            en: { code: 'EN', docTitle: 'Teleremo Server', title: 'Pairing Code (PIN)', footer: 'Enter this code on your phone<br>to connect.' },
-            tr: { code: 'TR', docTitle: 'Teleremo Sunucusu', title: 'Bağlantı Şifresi (PIN)', footer: 'Telefondan bağlanmak için bu<br>kodu kullanın.' },
-            zh: { code: 'ZH', docTitle: 'Teleremo 服务器', title: '连接密码 (PIN)', footer: '请在手机上输入此密码<br>进行连接。' },
-            nl: { code: 'NL', docTitle: 'Teleremo Server', title: 'Koppelcode (PIN)', footer: 'Voer deze code in op uw telefoon<br>om te verbinden.' },
-            es: { code: 'ES', docTitle: 'Servidor Teleremo', title: 'Código de Conexión (PIN)', footer: 'Introduce este código en tu teléfono<br>para conectar.' },
-            fr: { code: 'FR', docTitle: 'Serveur Teleremo', title: 'Code de Connexion (PIN)', footer: 'Saisissez ce code sur votre téléphone<br>pour vous connecter.' }
+            en: { code: 'EN', docTitle: 'Teleremo Server', title: 'Pairing Code (PIN)', footer: 'Enter this code on your phone<br>to connect.', single: 'Single Device', multi: 'Everyone', noneConn: 'No devices connected', oneConn: '1 device connected', manyConn: '{count} devices connected', disconnect: 'Reset' },
+            tr: { code: 'TR', docTitle: 'Teleremo Sunucusu', title: 'Bağlantı Şifresi (PIN)', footer: 'Telefondan bağlanmak için bu<br>kodu kullanın.', single: 'Tek Cihaz', multi: 'Herkes', noneConn: 'Bağlı cihaz yok', oneConn: '1 cihaz bağlı', manyConn: '{count} cihaz bağlı', disconnect: 'Bağlantıyı Kes' },
+            zh: { code: 'ZH', docTitle: 'Teleremo 服务器', title: '连接密码 (PIN)', footer: '请在手机上输入此密码<br>进行连接。', single: '单设备', multi: '所有人', noneConn: '暂无已连接设备', oneConn: '已连接 1 台设备', manyConn: '已连接 {count} 台设备', disconnect: '断开全部' },
+            nl: { code: 'NL', docTitle: 'Teleremo Server', title: 'Koppelcode (PIN)', footer: 'Voer deze code in op uw telefoon<br>om te verbinden.', single: 'Enkel Apparaat', multi: 'Iedereen', noneConn: 'Geen apparaat verbonden', oneConn: '1 apparaat verbonden', manyConn: '{count} apparaten verbonden', disconnect: 'Verbreken' },
+            es: { code: 'ES', docTitle: 'Servidor Teleremo', title: 'Código de Conexión (PIN)', footer: 'Introduce este código en tu teléfono<br>para conectar.', single: 'Un Dispositivo', multi: 'Todos', noneConn: 'Sin dispositivos conectados', oneConn: '1 dispositivo conectado', manyConn: '{count} dispositivos conectados', disconnect: 'Desconectar' },
+            fr: { code: 'FR', docTitle: 'Serveur Teleremo', title: 'Code de Connexion (PIN)', footer: 'Saisissez ce code sur votre téléphone<br>pour vous connecter.', single: 'Appareil Unique', multi: 'Tout le monde', noneConn: 'Aucun appareil connecté', oneConn: '1 appareil connecté', manyConn: '{count} appareils connectés', disconnect: 'Déconnecter' }
         };
 
         let currentLang = LANGS.includes(localStorage.getItem('teleremo_srv_lang'))
             ? localStorage.getItem('teleremo_srv_lang')
             : 'en';
         let currentTheme = localStorage.getItem('teleremo_srv_theme') === 'dark' ? 'dark' : 'light';
+        let currentMode = 'single';
+        let connectedCount = 0;
 
         const langBtn = document.getElementById('langBtn');
         const themeBtn = document.getElementById('themeBtn');
@@ -195,6 +314,28 @@
         const moonIcon = document.getElementById('moonIcon');
         const titleText = document.getElementById('titleText');
         const footerText = document.getElementById('footerText');
+        const singleModeBtn = document.getElementById('singleModeBtn');
+        const multiModeBtn = document.getElementById('multiModeBtn');
+        const singleModeLabel = document.getElementById('singleModeLabel');
+        const multiModeLabel = document.getElementById('multiModeLabel');
+        const connDot = document.getElementById('connDot');
+        const connStatusText = document.getElementById('connStatusText');
+        const disconnectBtn = document.getElementById('disconnectBtn');
+
+        function renderConnectionState() {
+            const t = LABELS[currentLang];
+            singleModeBtn.classList.toggle('active', currentMode === 'single');
+            multiModeBtn.classList.toggle('active', currentMode === 'multi');
+            connDot.classList.toggle('connected', connectedCount > 0);
+            disconnectBtn.classList.toggle('visible', connectedCount > 0);
+            if (connectedCount === 0) {
+                connStatusText.textContent = t.noneConn;
+            } else if (connectedCount === 1) {
+                connStatusText.textContent = t.oneConn;
+            } else {
+                connStatusText.textContent = t.manyConn.replace('{count}', String(connectedCount));
+            }
+        }
 
         function applyLang(lang) {
             currentLang = LANGS.includes(lang) ? lang : 'en';
@@ -204,6 +345,10 @@
             langBtn.textContent = t.code;
             titleText.textContent = t.title;
             footerText.innerHTML = t.footer;
+            singleModeLabel.textContent = t.single;
+            multiModeLabel.textContent = t.multi;
+            disconnectBtn.textContent = t.disconnect;
+            renderConnectionState();
         }
 
         function applyTheme(theme) {
@@ -223,6 +368,39 @@
             applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
         });
 
+        async function setConnectionMode(mode) {
+            try {
+                const res = await fetch('http://localhost:3000/api/mode', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ mode })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    currentMode = data.connectionMode;
+                    connectedCount = data.connectedCount || 0;
+                    renderConnectionState();
+                }
+            } catch (err) {
+                console.error('Mode Hatası:', err);
+            }
+        }
+
+        singleModeBtn.addEventListener('click', () => setConnectionMode('single'));
+        multiModeBtn.addEventListener('click', () => setConnectionMode('multi'));
+        disconnectBtn.addEventListener('click', async () => {
+            try {
+                const res = await fetch('http://localhost:3000/api/disconnect_all', { method: 'POST' });
+                const data = await res.json();
+                if (data.success) {
+                    connectedCount = data.connectedCount || 0;
+                    renderConnectionState();
+                }
+            } catch (err) {
+                console.error('Disconnect Hatası:', err);
+            }
+        });
+
         applyLang(currentLang);
         applyTheme(currentTheme);
 
@@ -237,6 +415,13 @@
                 const data = await response.json();
 
                 pinText.innerText = data.pin;
+                if (data.connectionMode) {
+                    currentMode = data.connectionMode;
+                }
+                if (typeof data.connectedCount === 'number') {
+                    connectedCount = data.connectedCount;
+                }
+                renderConnectionState();
 
                 const ratio = data.timeRemaining / totalDuration;
                 const offset = circleLength - (ratio * circleLength);

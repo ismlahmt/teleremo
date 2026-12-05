@@ -2,11 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useDispatch } from 'react-redux';
 import { setLanguage, setTheme } from '../store/settingsSlice';
@@ -23,6 +26,7 @@ const LanguageModal: React.FC<LanguageModalProps> = ({ visible, onClose }) => {
   const dispatch = useDispatch();
   const { t, language, languages } = useTranslation();
   const { isDark, colors } = useTheme();
+  const { height } = useWindowDimensions();
 
   const handleSelect = (code: AppLanguage) => {
     dispatch(setLanguage(code));
@@ -44,6 +48,7 @@ const LanguageModal: React.FC<LanguageModalProps> = ({ visible, onClose }) => {
               backgroundColor: colors.modalCard,
               borderColor: colors.borderStrong,
               shadowColor: colors.shadowColor,
+              maxHeight: Math.round(height * 0.88),
             },
           ]}
         >
@@ -55,89 +60,91 @@ const LanguageModal: React.FC<LanguageModalProps> = ({ visible, onClose }) => {
             <Ionicons name="close" size={20} color={colors.textMuted} />
           </TouchableOpacity>
 
-          <View style={styles.modalHeader}>
-            <View style={[styles.modalHeroIcon, { backgroundColor: 'rgba(16, 185, 129, 0.14)' }]}>
-              <Ionicons name="globe-outline" size={26} color={colors.accent} />
+          <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
+            <View style={styles.modalHeader}>
+              <View style={[styles.modalHeroIcon, { backgroundColor: 'rgba(16, 185, 129, 0.14)' }]}>
+                <Ionicons name="globe-outline" size={26} color={colors.accent} />
+              </View>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>
+                {t('settings.languageModalTitle')}
+              </Text>
+              <Text style={[styles.modalSubtitle, { color: colors.textMuted }]}>
+                {t('settings.languageModalSubtitle')}
+              </Text>
             </View>
-            <Text style={[styles.modalTitle, { color: colors.text }]}>
-              {t('settings.languageModalTitle')}
-            </Text>
-            <Text style={[styles.modalSubtitle, { color: colors.textMuted }]}>
-              {t('settings.languageModalSubtitle')}
-            </Text>
-          </View>
 
-          <View style={styles.langGrid}>
-            {languages.map((item) => {
-              const isSelected = item.code === language;
-              return (
-                <TouchableOpacity
-                  key={item.code}
-                  style={[
-                    styles.langTile,
-                    {
-                      backgroundColor: isSelected
-                        ? 'rgba(16, 185, 129, 0.10)'
-                        : colors.surfaceSubtle,
-                      borderColor: isSelected ? colors.accent : colors.border,
-                    },
-                  ]}
-                  onPress={() => handleSelect(item.code)}
-                  activeOpacity={0.75}
-                >
-                  <View style={styles.tileTopRow}>
-                    <View
-                      style={[
-                        styles.codeChip,
-                        {
-                          backgroundColor: isSelected
-                            ? 'rgba(16, 185, 129, 0.18)'
-                            : isDark
-                            ? 'rgba(255, 255, 255, 0.07)'
-                            : 'rgba(15, 23, 42, 0.06)',
-                        },
-                      ]}
-                    >
-                      <Text
+            <View style={styles.langGrid}>
+              {languages.map((item) => {
+                const isSelected = item.code === language;
+                return (
+                  <TouchableOpacity
+                    key={item.code}
+                    style={[
+                      styles.langTile,
+                      {
+                        backgroundColor: isSelected
+                          ? 'rgba(16, 185, 129, 0.10)'
+                          : colors.surfaceSubtle,
+                        borderColor: isSelected ? colors.accent : colors.border,
+                      },
+                    ]}
+                    onPress={() => handleSelect(item.code)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.tileTopRow}>
+                      <View
                         style={[
-                          styles.codeChipText,
-                          { color: isSelected ? colors.accentText : colors.textMuted },
+                          styles.codeChip,
+                          {
+                            backgroundColor: isSelected
+                              ? 'rgba(16, 185, 129, 0.18)'
+                              : isDark
+                              ? 'rgba(255, 255, 255, 0.07)'
+                              : 'rgba(15, 23, 42, 0.06)',
+                          },
                         ]}
                       >
-                        {item.shortCode}
-                      </Text>
+                        <Text
+                          style={[
+                            styles.codeChipText,
+                            { color: isSelected ? colors.accentText : colors.textMuted },
+                          ]}
+                        >
+                          {item.shortCode}
+                        </Text>
+                      </View>
+                      {isSelected && (
+                        <Ionicons name="checkmark-circle" size={20} color={colors.accent} />
+                      )}
                     </View>
-                    {isSelected && (
-                      <Ionicons name="checkmark-circle" size={20} color={colors.accent} />
-                    )}
-                  </View>
 
-                  <Text
-                    style={[
-                      styles.langName,
-                      { color: isSelected ? colors.accentText : colors.text },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {item.nativeName}
-                  </Text>
-                  <Text style={[styles.langSub, { color: colors.textMuted }]} numberOfLines={1}>
-                    {item.subLabel}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+                    <Text
+                      style={[
+                        styles.langName,
+                        { color: isSelected ? colors.accentText : colors.text },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {item.nativeName}
+                    </Text>
+                    <Text style={[styles.langSub, { color: colors.textMuted }]} numberOfLines={1}>
+                      {item.subLabel}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
 
-          <TouchableOpacity
-            style={[styles.closeFooterBtn, { backgroundColor: colors.surfaceSubtle }]}
-            onPress={onClose}
-            activeOpacity={0.75}
-          >
-            <Text style={[styles.closeBtnText, { color: colors.textSecondary }]}>
-              {t('mode.close')}
-            </Text>
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.closeFooterBtn, { backgroundColor: colors.surfaceSubtle }]}
+              onPress={onClose}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.closeBtnText, { color: colors.textSecondary }]}>
+                {t('mode.close')}
+              </Text>
+            </TouchableOpacity>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -210,17 +217,23 @@ const PremiumThemeSwitch: React.FC<PremiumThemeSwitchProps> = ({ isDark, onToggl
   );
 };
 
-export const LanguageQuickActions: React.FC = () => {
+export const LanguageQuickActions: React.FC<{ inline?: boolean }> = ({ inline = false }) => {
   const dispatch = useDispatch();
   const { language, languages } = useTranslation();
   const { isDark, colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const [modalVisible, setModalVisible] = useState(false);
 
   const currentLangObj = languages.find((item) => item.code === language) || languages[0];
 
   return (
     <>
-      <View style={styles.quickBar}>
+      <View
+        style={[
+          styles.quickBarBase,
+          !inline && [styles.quickBarFloating, { top: Math.max(insets.top, 12) + 8 }],
+        ]}
+      >
         <TouchableOpacity
           style={[
             styles.quickIconBtn,
@@ -340,13 +353,14 @@ export const LanguageSelector: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  quickBar: {
-    position: 'absolute',
-    top: 48,
-    right: 20,
+  quickBarBase: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  quickBarFloating: {
+    position: 'absolute',
+    right: 20,
     zIndex: 10,
   },
   quickIconBtn: {

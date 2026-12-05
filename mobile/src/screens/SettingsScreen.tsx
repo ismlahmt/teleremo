@@ -1,9 +1,9 @@
 import React, { useState, useCallback } from 'react';
 import {
   View, StyleSheet, Text, TouchableOpacity,
-  ActivityIndicator, FlatList, Modal, Switch,
-  Dimensions,
+  ActivityIndicator, Modal, Switch, ScrollView, useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
 import { setServerIp, saveToken } from '../store/settingsSlice';
 import { RootState } from '../store';
@@ -14,9 +14,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, NavigationProp } from '@react-navigation/native';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { useTranslation } from '../i18n/useTranslation';
-
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
-const IS_SMALL = SCREEN_HEIGHT < 640;
+import { updateClockOffset } from '../api/client';
+import {
+  computeX25519SharedHex,
+  generateEphemeralX25519,
+  hmacSha256Hex,
+  sha256Hex,
+  xorHex,
+} from '../utils/cryptoLite';
 
 interface FoundServer {
   ip: string;
@@ -29,6 +34,14 @@ export const SettingsScreen = () => {
   const dispatch = useDispatch();
   const { t } = useTranslation();
   const { isDark, colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const isCompact = height < 660;
+  const isNarrow = width < 360;
+  const pinBoxWidth = isNarrow ? 48 : 58;
+  const pinBoxHeight = isCompact ? 48 : 58;
+  const numpadKeyHeight = isCompact ? 40 : 48;
+  const numpadDigitSize = isCompact ? 20 : 24;
   const currentIp = useSelector((state: RootState) => state.settings.serverIp);
   const [ipInput, setIpInput] = useState(currentIp);
 
@@ -77,7 +90,12 @@ export const SettingsScreen = () => {
         const testIp = `${subnet}.${i}`;
         promises.push(
           axios.get(`http://${testIp}:3000/api/discovery`, { timeout: 1500 })
-            .then(res => { if (res.data?.hostname) found.push({ ip: testIp, hostname: res.data.hostname }); })
+            .then(res => {
+              if (res.data?.hostname) {
+                updateClockOffset(testIp, res.data?.serverTime);
+                found.push({ ip: testIp, hostname: res.data.hostname });
+              }
+            })
             .catch(() => {})
         );
       }
@@ -109,11 +127,46 @@ export const SettingsScreen = () => {
     setLoading(true);
     setPinError('');
     try {
-      const res = await axios.post(
-        `http://${selectedServer.ip}:3000/api/verify_pin`, {},
-        { timeout: 3000, headers: { 'X-Auth-PIN': pin } }
+      const challengeRes = await axios.get(
+        `http://${selectedServer.ip}:3000/api/pair/challenge`,
+        { timeout: 3000 }
       );
-      dispatch(saveToken({ ip: selectedServer.ip, token: res.data.token }));
+      const { challenge, serverPub, serverTime } = challengeRes.data || {};
+      if (typeof challenge !== 'string' || typeof serverPub !== 'string') {
+        throw new Error('Invalid challenge response');
+      }
+
+      const kp = generateEphemeralX25519();
+      const sharedHex = computeX25519SharedHex(kp.privateHex, serverPub);
+      const pinProof = hmacSha256Hex(sharedHex, `PIN:${pin}:${challenge}`);
+
+      const res = await axios.post(
+        `http://${selectedServer.ip}:3000/api/verify_pin`,
+        {
+          challenge,
+          clientPub: kp.publicHex,
+          pinProof,
+        },
+        { timeout: 3000 }
+      );
+
+      const { tokenId, encryptedKey, serverTime: verifiedServerTime } = res.data || {};
+      if (typeof tokenId !== 'string' || typeof encryptedKey !== 'string') {
+        throw new Error('Invalid verify response');
+      }
+
+      const keyMaskHex = sha256Hex(`${sharedHex}:${challenge}:key`);
+      const secret = xorHex(encryptedKey, keyMaskHex);
+      const activeServerTime = verifiedServerTime ?? serverTime ?? Date.now();
+      const offset = activeServerTime - Date.now();
+      updateClockOffset(selectedServer.ip, activeServerTime);
+
+      dispatch(
+        saveToken({
+          ip: selectedServer.ip,
+          token: JSON.stringify({ id: tokenId, key: secret, offset }),
+        })
+      );
       dispatch(setServerIp(selectedServer.ip));
       setIpInput(selectedServer.ip);
       setPinModalVisible(false);
@@ -121,15 +174,37 @@ export const SettingsScreen = () => {
       setSuccessModalVisible(true);
     } catch (e: any) {
       setPin('');
-      setPinError(e.response?.status === 401 ? t('settings.wrongPin') : t('settings.connError'));
+      const status = e.response?.status;
+      setPinError(
+        status === 401
+          ? t('settings.wrongPin')
+          : status === 403
+          ? t('settings.singleDeviceLocked')
+          : status === 429
+          ? t('settings.tooManyAttempts')
+          : t('settings.connError')
+      );
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Text style={[styles.headerTitle, { color: colors.text }]}>{t('settings.title')}</Text>
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      contentContainerStyle={[
+        styles.scrollContent,
+        {
+          paddingTop: Math.max(insets.top, 12) + 12,
+          paddingBottom: 32,
+          paddingHorizontal: isNarrow ? 16 : 24,
+        },
+      ]}
+      showsVerticalScrollIndicator={false}
+    >
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.headerTitle, { color: colors.text, marginBottom: isCompact ? 20 : 28 }]}>
+        {t('settings.title')}
+      </Text>
 
       <View
         style={[
@@ -151,18 +226,17 @@ export const SettingsScreen = () => {
 
         {scanMessage !== '' && <Text style={[styles.scanMsgText, { color: colors.textMuted }]}>{scanMessage}</Text>}
 
-        <FlatList
-          data={foundServers}
-          keyExtractor={item => item.ip}
-          style={{ marginTop: 20, maxHeight: 200 }}
-          renderItem={({ item }) => (
-            <TouchableOpacity style={styles.serverItem} onPress={() => openPinModal(item)}>
-              <Ionicons name="desktop-outline" size={22} color={colors.accent} />
-              <Text style={[styles.serverName, { color: colors.text }]}>{item.hostname}</Text>
-              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-            </TouchableOpacity>
-          )}
-        />
+        {foundServers.length > 0 && (
+          <ScrollView style={{ marginTop: 16, maxHeight: 200 }} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+            {foundServers.map((item) => (
+              <TouchableOpacity key={item.ip} style={styles.serverItem} onPress={() => openPinModal(item)}>
+                <Ionicons name="desktop-outline" size={22} color={colors.accent} />
+                <Text style={[styles.serverName, { color: colors.text }]}>{item.hostname}</Text>
+                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        )}
       </View>
 
       <LanguageSelector />
@@ -170,88 +244,110 @@ export const SettingsScreen = () => {
       {/* ─── PIN MODALI ────────────────────────────── */}
       <Modal visible={pinModalVisible} transparent animationType="slide" onRequestClose={closePinModal}>
         <View style={[styles.modalOverlay, { backgroundColor: colors.modalOverlay }]}>
-          <View style={[styles.modalCard, { backgroundColor: colors.modalCard, borderColor: colors.border }]}>
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: colors.modalCard,
+                borderColor: colors.border,
+                maxHeight: Math.round(height * 0.92),
+                paddingHorizontal: isNarrow ? 16 : 24,
+                paddingBottom: Math.max(insets.bottom + 12, 16),
+              },
+            ]}
+          >
+            <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
 
-            {/* Başlık */}
-            <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>{selectedServer?.hostname}</Text>
-              <Text style={[styles.modalSubtitle, { color: colors.textMuted }]}>{t('settings.enterPin')}</Text>
-            </View>
-
-            {/* PIN kutuları */}
-            <View style={styles.pinRow}>
-              {[0,1,2,3].map(i => {
-                const filled = i < pin.length;
-                const active = i === pin.length;
-                return (
-                  <View
-                    key={i}
-                    style={[
-                      styles.pinBox,
-                      { borderColor: colors.borderStrong, backgroundColor: colors.pinBoxBg },
-                      active && styles.pinBoxActive,
-                      filled && styles.pinBoxFilled,
-                    ]}
-                  >
-                    {pin[i] ? <Text style={styles.pinDigit}>{pin[i]}</Text> : null}
-                  </View>
-                );
-              })}
-            </View>
-
-            {/* Hata */}
-            {pinError !== '' && (
-              <View style={styles.errorRow}>
-                <Ionicons name="alert-circle" size={16} color="#EF4444" />
-                <Text style={styles.errorText}>{pinError}</Text>
+              {/* Başlık */}
+              <View style={styles.modalHeader}>
+                <Text style={[styles.modalTitle, { color: colors.text }]}>{selectedServer?.hostname}</Text>
+                <Text style={[styles.modalSubtitle, { color: colors.textMuted }]}>{t('settings.enterPin')}</Text>
+                <View style={styles.lockHintRow}>
+                  <Ionicons name="shield-checkmark-outline" size={13} color={colors.textMuted} />
+                  <Text style={[styles.lockHintText, { color: colors.textMuted }]}>{t('settings.pinLockNote')}</Text>
+                </View>
               </View>
-            )}
 
-            {/* Numpad */}
-            <View style={styles.numpad}>
-              {NUMPAD_KEYS.map((key, idx) => {
-                if (key === '') return <View key={idx} style={styles.numpadKey} />;
-                if (key === 'del') return (
-                  <TouchableOpacity key={idx} style={styles.numpadKey} onPress={() => onKey('del')} activeOpacity={0.6}>
-                    <Ionicons name="backspace-outline" size={IS_SMALL ? 22 : 26} color={colors.textMuted} />
-                  </TouchableOpacity>
-                );
-                return (
-                  <TouchableOpacity key={key} style={styles.numpadKey} onPress={() => onKey(key)} activeOpacity={0.6}>
-                    <Text style={[styles.numpadDigit, { color: colors.numpadText }]}>{key}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+              {/* PIN kutuları */}
+              <View style={[styles.pinRow, { gap: isNarrow ? 8 : 12 }]}>
+                {[0,1,2,3].map(i => {
+                  const filled = i < pin.length;
+                  const active = i === pin.length;
+                  return (
+                    <View
+                      key={i}
+                      style={[
+                        styles.pinBox,
+                        {
+                          width: pinBoxWidth,
+                          height: pinBoxHeight,
+                          borderColor: colors.borderStrong,
+                          backgroundColor: colors.pinBoxBg,
+                        },
+                        active && styles.pinBoxActive,
+                        filled && styles.pinBoxFilled,
+                      ]}
+                    >
+                      {pin[i] ? <Text style={styles.pinDigit}>{pin[i]}</Text> : null}
+                    </View>
+                  );
+                })}
+              </View>
 
-            {/* Beni hatırla */}
-            <View style={styles.rememberRow}>
-              <Text style={[styles.rememberText, { color: colors.textSecondary }]}>{t('settings.rememberMe')}</Text>
-              <Switch
-                value={rememberMe}
-                onValueChange={setRememberMe}
-                thumbColor={colors.accent}
-                trackColor={{ true: 'rgba(16,185,129,0.4)', false: isDark ? '#334' : '#CBD5E1' }}
-              />
-            </View>
+              {/* Hata */}
+              {pinError !== '' && (
+                <View style={styles.errorRow}>
+                  <Ionicons name="alert-circle" size={16} color="#EF4444" />
+                  <Text style={styles.errorText}>{pinError}</Text>
+                </View>
+              )}
 
-            {/* Butonlar */}
-            <View style={styles.actionRow}>
-              <TouchableOpacity style={[styles.cancelBtn, { borderColor: colors.borderStrong }]} onPress={closePinModal}>
-                <Text style={[styles.cancelBtnText, { color: colors.textMuted }]}>{t('settings.cancel')}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.connectBtn, { backgroundColor: colors.accent }, (pin.length < 4 || loading) && styles.connectBtnDisabled]}
-                onPress={handleConnect}
-                disabled={pin.length < 4 || loading}
-              >
-                {loading
-                  ? <ActivityIndicator color="#fff" size="small" />
-                  : <Text style={styles.connectBtnText}>{t('settings.connect')}</Text>
-                }
-              </TouchableOpacity>
-            </View>
+              {/* Numpad */}
+              <View style={styles.numpad}>
+                {NUMPAD_KEYS.map((key, idx) => {
+                  if (key === '') return <View key={idx} style={[styles.numpadKey, { height: numpadKeyHeight }]} />;
+                  if (key === 'del') return (
+                    <TouchableOpacity key={idx} style={[styles.numpadKey, { height: numpadKeyHeight }]} onPress={() => onKey('del')} activeOpacity={0.6}>
+                      <Ionicons name="backspace-outline" size={isCompact ? 22 : 26} color={colors.textMuted} />
+                    </TouchableOpacity>
+                  );
+                  return (
+                    <TouchableOpacity key={key} style={[styles.numpadKey, { height: numpadKeyHeight }]} onPress={() => onKey(key)} activeOpacity={0.6}>
+                      <Text style={[styles.numpadDigit, { color: colors.numpadText, fontSize: numpadDigitSize }]}>{key}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
 
+              {/* Beni hatırla */}
+              <View style={styles.rememberRow}>
+                <Text style={[styles.rememberText, { color: colors.textSecondary }]}>{t('settings.rememberMe')}</Text>
+                <Switch
+                  value={rememberMe}
+                  onValueChange={setRememberMe}
+                  thumbColor={colors.accent}
+                  trackColor={{ true: 'rgba(16,185,129,0.4)', false: isDark ? '#334' : '#CBD5E1' }}
+                />
+              </View>
+
+              {/* Butonlar */}
+              <View style={styles.actionRow}>
+                <TouchableOpacity style={[styles.cancelBtn, { borderColor: colors.borderStrong }]} onPress={closePinModal}>
+                  <Text style={[styles.cancelBtnText, { color: colors.textMuted }]}>{t('settings.cancel')}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.connectBtn, { backgroundColor: colors.accent }, (pin.length < 4 || loading) && styles.connectBtnDisabled]}
+                  onPress={handleConnect}
+                  disabled={pin.length < 4 || loading}
+                >
+                  {loading
+                    ? <ActivityIndicator color="#fff" size="small" />
+                    : <Text style={styles.connectBtnText}>{t('settings.connect')}</Text>
+                  }
+                </TouchableOpacity>
+              </View>
+
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -297,21 +393,22 @@ export const SettingsScreen = () => {
         <Text style={[styles.switchDeviceBtnText, { color: colors.textMuted }]}>{t('settings.switchDevice')}</Text>
       </TouchableOpacity>
 
-    </View>
+    </ScrollView>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    padding: 24,
+  },
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
   },
   headerTitle: {
     fontSize: 28,
     fontWeight: 'bold',
     textAlign: 'center',
-    marginBottom: 30,
   },
   card: {
     padding: 20,
@@ -372,14 +469,12 @@ const styles = StyleSheet.create({
   modalCard: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    paddingHorizontal: 24,
-    paddingTop: 24,
-    paddingBottom: 16,
+    paddingTop: 22,
     borderTopWidth: 1,
   },
   modalHeader: {
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   modalTitle: {
     fontSize: 20,
@@ -391,15 +486,24 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 4,
   },
+  lockHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    marginTop: 6,
+  },
+  lockHintText: {
+    fontSize: 11.5,
+    textAlign: 'center',
+    flexShrink: 1,
+  },
   pinRow: {
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 12,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   pinBox: {
-    width: 58,
-    height: IS_SMALL ? 50 : 58,
     borderRadius: 14,
     borderWidth: 1.5,
     justifyContent: 'center',
@@ -430,6 +534,8 @@ const styles = StyleSheet.create({
     color: '#EF4444',
     fontSize: 13,
     fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   numpad: {
     flexDirection: 'row',
@@ -438,12 +544,10 @@ const styles = StyleSheet.create({
   },
   numpadKey: {
     width: '33.33%',
-    height: IS_SMALL ? 40 : 48,
     justifyContent: 'center',
     alignItems: 'center',
   },
   numpadDigit: {
-    fontSize: IS_SMALL ? 20 : 24,
     fontWeight: '500',
   },
   rememberRow: {
