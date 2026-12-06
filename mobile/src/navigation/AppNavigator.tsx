@@ -1,9 +1,10 @@
 import React from 'react';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createBottomTabNavigator, BottomTabBar } from '@react-navigation/bottom-tabs';
 import { NavigationContainer, DarkTheme, DefaultTheme } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSelector } from 'react-redux';
 import { RootState } from '../store';
+import { AdBanner } from '../components/AdBanner';
 
 import { MediaScreen } from '../screens/MediaScreen';
 import { SystemScreen } from '../screens/SystemScreen';
@@ -22,6 +23,12 @@ const PCTabNavigator = () => {
   const { colors } = useTheme();
   return (
     <Tab.Navigator
+      tabBar={(tabBarProps) => (
+        <View style={{ backgroundColor: colors.surface }}>
+          <AdBanner />
+          <BottomTabBar {...tabBarProps} />
+        </View>
+      )}
       screenOptions={(props) => ({
         headerShown: false,
         tabBarStyle: {
@@ -56,6 +63,12 @@ const TVTabNavigator = () => {
   const { colors } = useTheme();
   return (
     <Tab.Navigator
+      tabBar={(tabBarProps) => (
+        <View style={{ backgroundColor: colors.surface }}>
+          <AdBanner />
+          <BottomTabBar {...tabBarProps} />
+        </View>
+      )}
       screenOptions={(props) => ({
         headerShown: false,
         tabBarStyle: {

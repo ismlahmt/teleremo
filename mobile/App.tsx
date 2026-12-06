@@ -3,6 +3,7 @@ import { Provider } from 'react-redux';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import mobileAds from 'react-native-google-mobile-ads';
 import { store, enableSettingsPersistence } from './src/store';
 import { hydrateSettings } from './src/store/settingsSlice';
 import { loadPersistedSettings } from './src/store/storage';
@@ -12,6 +13,16 @@ import { useTheme } from './src/theme/useTheme';
 const AppContent = () => {
   const { isDark } = useTheme();
   const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    try {
+      mobileAds()
+        .initialize()
+        .catch(() => {});
+    } catch {
+      // Desteklenmeyen ortamlarda başlangıcı engellemez
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;

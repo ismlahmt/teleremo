@@ -7,6 +7,7 @@ import { useTheme } from '../theme/useTheme';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '../i18n/useTranslation';
 import { LanguageQuickActions } from '../components/LanguageSelector';
+import { AdBanner } from '../components/AdBanner';
 
 const PC_SETUP_URL = 'https://ismlahmt.github.io/teleremo-web/';
 
@@ -165,6 +166,8 @@ export const ModeSelectionScreen = () => {
           <Text style={[styles.infoBtnText, { color: colors.accentText }]}>{t('mode.infoBtn')}</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      <AdBanner withBottomInset />
 
       {/* ─── BİLGİ MODALI ─────────────────────────────── */}
       <Modal visible={infoVisible} transparent animationType="slide" onRequestClose={() => setInfoVisible(false)}>

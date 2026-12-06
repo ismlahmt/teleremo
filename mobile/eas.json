@@ -1,6 +1,7 @@
 {
   "cli": {
-    "version": ">= 3.5.2"
+    "version": ">= 3.5.2",
+    "appVersionSource": "remote"
   },
   "build": {
     "development": {
@@ -31,6 +32,10 @@
       "android": {
         "buildType": "app-bundle"
       },
+      "env": {
+        "APP_VARIANT": "production"
+      },
+      "autoIncrement": true,
       "channel": "production"
     }
   },
