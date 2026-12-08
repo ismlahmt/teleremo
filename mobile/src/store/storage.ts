@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 import { AppLanguage, SUPPORTED_LANGUAGES } from '../i18n/translations';
 import { ThemeMode } from '../theme/colors';
+import { TVProtocol } from '../api/tv/types';
 
 const SETTINGS_FILENAME = 'teleremo_settings_v1.json';
 
@@ -10,6 +11,7 @@ export interface PersistedSettings {
   serverIp?: string;
   savedTokens?: Record<string, string>;
   tvIp?: string;
+  tvProtocol?: TVProtocol | '';
 }
 
 interface LegacyFileSystemModule {
@@ -74,6 +76,16 @@ export async function loadPersistedSettings(): Promise<PersistedSettings> {
     }
     if (typeof parsed.tvIp === 'string') {
       result.tvIp = parsed.tvIp;
+    }
+    if (
+      parsed.tvProtocol === '' ||
+      parsed.tvProtocol === 'samsung' ||
+      parsed.tvProtocol === 'samsung_legacy' ||
+      parsed.tvProtocol === 'lg' ||
+      parsed.tvProtocol === 'androidtv' ||
+      parsed.tvProtocol === 'roku'
+    ) {
+      result.tvProtocol = parsed.tvProtocol;
     }
     return result;
   } catch {

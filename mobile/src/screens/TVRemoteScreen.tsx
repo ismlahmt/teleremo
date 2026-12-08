@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, Text, ScrollView, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { RootState } from '../store';
-import { tvClient } from '../api/tvClient';
+import { saveToken, setTvProtocol } from '../store/settingsSlice';
+import { ClientIdentity, tvClient, UniversalKey } from '../api/tvClient';
 import { useTheme } from '../theme/useTheme';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '../i18n/useTranslation';
 
 export const TVRemoteScreen = () => {
+  const dispatch = useDispatch();
   const { t } = useTranslation();
   const { isDark, colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -16,22 +18,54 @@ export const TVRemoteScreen = () => {
   const isNarrow = width < 360;
   const dpadSize = isNarrow ? 176 : 200;
   const tvIp = useSelector((state: RootState) => state.settings.tvIp);
-  const [connected, setConnected] = useState(false);
+  const tvProtocol = useSelector((state: RootState) => state.settings.tvProtocol);
+  const savedTokens = useSelector((state: RootState) => state.settings.savedTokens);
+  const [connected, setConnected] = useState(() => (tvIp ? tvClient.isConnectedTo(tvIp) : false));
 
   useEffect(() => {
-    if (tvIp) {
-      tvClient.connect(
-        tvIp,
-        () => setConnected(true),
-        () => setConnected(false)
-      );
+    const unsub = tvClient.subscribeStatus((isConn) => {
+      setConnected(isConn);
+    });
+
+    if (tvIp && !tvClient.isConnectedTo(tvIp)) {
+      let clientIdentity: ClientIdentity | undefined;
+      const rawIdentity = savedTokens['tv_androidtv_identity'];
+      if (rawIdentity) {
+        try {
+          clientIdentity = JSON.parse(rawIdentity);
+        } catch {}
+      }
+
+      tvClient.connect({
+        ip: tvIp,
+        protocol: tvProtocol || undefined,
+        savedToken: savedTokens[`tv_${tvIp}`],
+        clientIdentity,
+        onConnected: (info) => {
+          setConnected(true);
+          dispatch(setTvProtocol(info.protocol));
+          if (info.token) {
+            dispatch(saveToken({ ip: `tv_${tvIp}`, token: info.token }));
+          }
+          if (info.clientIdentity) {
+            dispatch(
+              saveToken({
+                ip: 'tv_androidtv_identity',
+                token: JSON.stringify(info.clientIdentity),
+              })
+            );
+          }
+        },
+        onError: () => {
+          setConnected(false);
+        },
+      });
     }
-    return () => {
-      tvClient.disconnect();
-    };
+
+    return unsub;
   }, [tvIp]);
 
-  const handleCommand = (key: string) => {
+  const handleCommand = (key: UniversalKey) => {
     tvClient.sendKey(key);
   };
 
@@ -82,61 +116,61 @@ export const TVRemoteScreen = () => {
 
       {/* Üst Kısım: Güç, Kaynak */}
       <View style={styles.row}>
-        <RemoteBtn icon="power" text="POWER" onPress={() => handleCommand('KEY_POWER')} color="rgba(239, 68, 68, 0.15)" textColor={colors.danger} />
-        <RemoteBtn icon="log-in-outline" text="SOURCE" onPress={() => handleCommand('KEY_SOURCE')} color="rgba(59, 130, 246, 0.15)" textColor={colors.primary} />
+        <RemoteBtn icon="power" text="POWER" onPress={() => handleCommand('POWER')} color="rgba(239, 68, 68, 0.15)" textColor={colors.danger} />
+        <RemoteBtn icon="log-in-outline" text="SOURCE" onPress={() => handleCommand('SOURCE')} color="rgba(59, 130, 246, 0.15)" textColor={colors.primary} />
       </View>
 
       {/* Numpad */}
       <View style={[styles.sectionContainer, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
         <View style={styles.row}>
-          <RemoteBtn text="1" onPress={() => handleCommand('KEY_1')} textSize={20} />
-          <RemoteBtn text="2" onPress={() => handleCommand('KEY_2')} textSize={20} />
-          <RemoteBtn text="3" onPress={() => handleCommand('KEY_3')} textSize={20} />
+          <RemoteBtn text="1" onPress={() => handleCommand('NUM_1')} textSize={20} />
+          <RemoteBtn text="2" onPress={() => handleCommand('NUM_2')} textSize={20} />
+          <RemoteBtn text="3" onPress={() => handleCommand('NUM_3')} textSize={20} />
         </View>
         <View style={styles.row}>
-          <RemoteBtn text="4" onPress={() => handleCommand('KEY_4')} textSize={20} />
-          <RemoteBtn text="5" onPress={() => handleCommand('KEY_5')} textSize={20} />
-          <RemoteBtn text="6" onPress={() => handleCommand('KEY_6')} textSize={20} />
+          <RemoteBtn text="4" onPress={() => handleCommand('NUM_4')} textSize={20} />
+          <RemoteBtn text="5" onPress={() => handleCommand('NUM_5')} textSize={20} />
+          <RemoteBtn text="6" onPress={() => handleCommand('NUM_6')} textSize={20} />
         </View>
         <View style={styles.row}>
-          <RemoteBtn text="7" onPress={() => handleCommand('KEY_7')} textSize={20} />
-          <RemoteBtn text="8" onPress={() => handleCommand('KEY_8')} textSize={20} />
-          <RemoteBtn text="9" onPress={() => handleCommand('KEY_9')} textSize={20} />
+          <RemoteBtn text="7" onPress={() => handleCommand('NUM_7')} textSize={20} />
+          <RemoteBtn text="8" onPress={() => handleCommand('NUM_8')} textSize={20} />
+          <RemoteBtn text="9" onPress={() => handleCommand('NUM_9')} textSize={20} />
         </View>
         <View style={styles.row}>
-          <RemoteBtn text="-" onPress={() => handleCommand('KEY_MINUS')} textSize={20} />
-          <RemoteBtn text="0" onPress={() => handleCommand('KEY_0')} textSize={20} />
-          <RemoteBtn text="PRE-CH" onPress={() => handleCommand('KEY_PRECH')} />
+          <RemoteBtn text="-" onPress={() => handleCommand('MINUS')} textSize={20} />
+          <RemoteBtn text="0" onPress={() => handleCommand('NUM_0')} textSize={20} />
+          <RemoteBtn text="PRE-CH" onPress={() => handleCommand('PRECH')} />
         </View>
       </View>
 
       {/* Ses ve Kanal Kontrolleri */}
       <View style={[styles.volChContainer, { gap: isNarrow ? 12 : 24 }]}>
         <View style={[styles.rocker, { backgroundColor: colors.surface, borderColor: colors.border }, !isDark && styles.lightBtnShadow]}>
-          <TouchableOpacity style={styles.rockerBtn} onPress={() => handleCommand('KEY_VOLUP')}>
+          <TouchableOpacity style={styles.rockerBtn} onPress={() => handleCommand('VOL_UP')}>
             <Ionicons name="add" size={26} color={colors.text} />
           </TouchableOpacity>
           <View style={[styles.rockerMiddle, { borderColor: colors.border }]}>
             <Text style={[styles.rockerLabel, { color: colors.textMuted }]}>VOL</Text>
           </View>
-          <TouchableOpacity style={styles.rockerBtn} onPress={() => handleCommand('KEY_VOLDOWN')}>
+          <TouchableOpacity style={styles.rockerBtn} onPress={() => handleCommand('VOL_DOWN')}>
             <Ionicons name="remove" size={26} color={colors.text} />
           </TouchableOpacity>
         </View>
 
         <View style={styles.muteColumn}>
-          <RemoteBtn icon="volume-mute" onPress={() => handleCommand('KEY_MUTE')} flex={0} height={50} style={{ width: 60, marginBottom: 12 }} />
-          <RemoteBtn text="CH LIST" onPress={() => handleCommand('KEY_CH_LIST')} flex={0} height={50} style={{ width: 60 }} />
+          <RemoteBtn icon="volume-mute" onPress={() => handleCommand('MUTE')} flex={0} height={50} style={{ width: 60, marginBottom: 12 }} />
+          <RemoteBtn text="CH LIST" onPress={() => handleCommand('CH_LIST')} flex={0} height={50} style={{ width: 60 }} />
         </View>
 
         <View style={[styles.rocker, { backgroundColor: colors.surface, borderColor: colors.border }, !isDark && styles.lightBtnShadow]}>
-          <TouchableOpacity style={styles.rockerBtn} onPress={() => handleCommand('KEY_CHUP')}>
+          <TouchableOpacity style={styles.rockerBtn} onPress={() => handleCommand('CH_UP')}>
             <Ionicons name="chevron-up" size={26} color={colors.text} />
           </TouchableOpacity>
           <View style={[styles.rockerMiddle, { borderColor: colors.border }]}>
             <Text style={[styles.rockerLabel, { color: colors.textMuted }]}>CH</Text>
           </View>
-          <TouchableOpacity style={styles.rockerBtn} onPress={() => handleCommand('KEY_CHDOWN')}>
+          <TouchableOpacity style={styles.rockerBtn} onPress={() => handleCommand('CH_DOWN')}>
             <Ionicons name="chevron-down" size={26} color={colors.text} />
           </TouchableOpacity>
         </View>
@@ -144,45 +178,45 @@ export const TVRemoteScreen = () => {
 
       {/* MENU - SMART - GUIDE */}
       <View style={styles.row}>
-        <RemoteBtn icon="menu" text="MENU" onPress={() => handleCommand('KEY_MENU')} />
-        <RemoteBtn icon="apps" text="SMART" onPress={() => handleCommand('KEY_HOME')} color="rgba(16, 185, 129, 0.15)" textColor={colors.accentText} />
-        <RemoteBtn icon="list" text="GUIDE" onPress={() => handleCommand('KEY_GUIDE')} />
+        <RemoteBtn icon="menu" text="MENU" onPress={() => handleCommand('MENU')} />
+        <RemoteBtn icon="apps" text="SMART" onPress={() => handleCommand('HOME')} color="rgba(16, 185, 129, 0.15)" textColor={colors.accentText} />
+        <RemoteBtn icon="list" text="GUIDE" onPress={() => handleCommand('GUIDE')} />
       </View>
 
       {/* D-Pad Block */}
       <View style={[styles.dpadSection, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
         <View style={[styles.row, { justifyContent: 'space-between', paddingHorizontal: 16, gap: 16 }]}>
-          <RemoteBtn text="TOOLS" onPress={() => handleCommand('KEY_TOOLS')} flex={1} height={44} style={{ borderRadius: 22 }} />
-          <RemoteBtn text="INFO" onPress={() => handleCommand('KEY_INFO')} flex={1} height={44} style={{ borderRadius: 22 }} />
+          <RemoteBtn text="TOOLS" onPress={() => handleCommand('TOOLS')} flex={1} height={44} style={{ borderRadius: 22 }} />
+          <RemoteBtn text="INFO" onPress={() => handleCommand('INFO')} flex={1} height={44} style={{ borderRadius: 22 }} />
         </View>
 
         <View style={[styles.dpadOuter, { width: dpadSize, height: dpadSize, borderRadius: dpadSize / 2, backgroundColor: colors.surface, borderColor: colors.border }, !isDark && styles.lightBtnShadow]}>
           <View style={styles.dpadRow}>
-            <TouchableOpacity style={styles.dpadBtn} onPress={() => handleCommand('KEY_UP')}>
+            <TouchableOpacity style={styles.dpadBtn} onPress={() => handleCommand('UP')}>
               <Ionicons name="chevron-up" size={32} color={colors.text} />
             </TouchableOpacity>
           </View>
           <View style={[styles.dpadRow, { justifyContent: 'space-between', width: '100%', paddingHorizontal: 8 }]}>
-            <TouchableOpacity style={styles.dpadBtn} onPress={() => handleCommand('KEY_LEFT')}>
+            <TouchableOpacity style={styles.dpadBtn} onPress={() => handleCommand('LEFT')}>
               <Ionicons name="chevron-back" size={32} color={colors.text} />
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.dpadCenter, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]} onPress={() => handleCommand('KEY_ENTER')}>
+            <TouchableOpacity style={[styles.dpadCenter, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]} onPress={() => handleCommand('OK')}>
               <Text style={[styles.dpadCenterText, { color: colors.text }]}>OK</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.dpadBtn} onPress={() => handleCommand('KEY_RIGHT')}>
+            <TouchableOpacity style={styles.dpadBtn} onPress={() => handleCommand('RIGHT')}>
               <Ionicons name="chevron-forward" size={32} color={colors.text} />
             </TouchableOpacity>
           </View>
           <View style={styles.dpadRow}>
-            <TouchableOpacity style={styles.dpadBtn} onPress={() => handleCommand('KEY_DOWN')}>
+            <TouchableOpacity style={styles.dpadBtn} onPress={() => handleCommand('DOWN')}>
               <Ionicons name="chevron-down" size={32} color={colors.text} />
             </TouchableOpacity>
           </View>
         </View>
 
         <View style={[styles.row, { justifyContent: 'space-between', paddingHorizontal: 16, gap: 16 }]}>
-          <RemoteBtn icon="return-up-back" text="RETURN" onPress={() => handleCommand('KEY_RETURN')} flex={1} height={44} style={{ borderRadius: 22 }} />
-          <RemoteBtn icon="exit" text="EXIT" onPress={() => handleCommand('KEY_EXIT')} flex={1} height={44} style={{ borderRadius: 22 }} />
+          <RemoteBtn icon="return-up-back" text="RETURN" onPress={() => handleCommand('BACK')} flex={1} height={44} style={{ borderRadius: 22 }} />
+          <RemoteBtn icon="exit" text="EXIT" onPress={() => handleCommand('EXIT')} flex={1} height={44} style={{ borderRadius: 22 }} />
         </View>
       </View>
 
@@ -197,13 +231,13 @@ export const TVRemoteScreen = () => {
       {/* Medya Kontrolleri */}
       <View style={[styles.sectionContainer, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
         <View style={styles.row}>
-          <RemoteBtn icon="play-back" onPress={() => handleCommand('KEY_REWIND')} height={45} />
-          <RemoteBtn icon="pause" onPress={() => handleCommand('KEY_PAUSE')} height={45} />
-          <RemoteBtn icon="play-forward" onPress={() => handleCommand('KEY_FF')} height={45} />
+          <RemoteBtn icon="play-back" onPress={() => handleCommand('REWIND')} height={45} />
+          <RemoteBtn icon="pause" onPress={() => handleCommand('PAUSE')} height={45} />
+          <RemoteBtn icon="play-forward" onPress={() => handleCommand('FF')} height={45} />
         </View>
         <View style={styles.row}>
-          <RemoteBtn icon="play" onPress={() => handleCommand('KEY_PLAY')} height={45} />
-          <RemoteBtn icon="stop" onPress={() => handleCommand('KEY_STOP')} height={45} />
+          <RemoteBtn icon="play" onPress={() => handleCommand('PLAY')} height={45} />
+          <RemoteBtn icon="stop" onPress={() => handleCommand('STOP')} height={45} />
         </View>
       </View>
 

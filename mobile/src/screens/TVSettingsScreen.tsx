@@ -1,24 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View, StyleSheet, Text, TouchableOpacity,
   ActivityIndicator, FlatList, Modal, TextInput, ScrollView, useWindowDimensions
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
-import { setTvIp } from '../store/settingsSlice';
+import { saveToken, setTvIp, setTvProtocol } from '../store/settingsSlice';
 import { RootState } from '../store';
 import { useTheme } from '../theme/useTheme';
-import * as Network from 'expo-network';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, NavigationProp } from '@react-navigation/native';
-import { tvClient } from '../api/tvClient';
+import { ClientIdentity, DiscoveredTV, scanForTVs, tvClient, TVProtocol } from '../api/tvClient';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { useTranslation } from '../i18n/useTranslation';
-
-interface FoundTV {
-  ip: string;
-  name: string;
-}
 
 export const TVSettingsScreen = () => {
   const dispatch = useDispatch();
@@ -28,174 +22,141 @@ export const TVSettingsScreen = () => {
   const { width } = useWindowDimensions();
   const isNarrow = width < 360;
   const currentTvIp = useSelector((state: RootState) => state.settings.tvIp);
+  const savedTokens = useSelector((state: RootState) => state.settings.savedTokens);
 
   const [scanning, setScanning] = useState(false);
-  const [foundTVs, setFoundTVs] = useState<FoundTV[]>([]);
+  const [foundTVs, setFoundTVs] = useState<DiscoveredTV[]>([]);
   const [scanMessage, setScanMessage] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [successModalVisible, setSuccessModalVisible] = useState(false);
   const [errorModalVisible, setErrorModalVisible] = useState(false);
-  const [selectedTV, setSelectedTV] = useState<FoundTV | null>(null);
+  const [pinModalVisible, setPinModalVisible] = useState(false);
+  const [tvPin, setTvPin] = useState('');
+  const [tvPinError, setTvPinError] = useState('');
+  const [pinSubmitting, setPinSubmitting] = useState(false);
+  const [selectedTV, setSelectedTV] = useState<{ ip: string; name: string; protocol?: TVProtocol; brandLabel?: string } | null>(null);
   const [manualIp, setManualIp] = useState('');
+  const cancelScanRef = useRef<(() => void) | null>(null);
 
   const navigation = useNavigation<NavigationProp<any>>();
 
-  const fetchWithTimeout = (url: string, timeout = 1000) => {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Timeout')), timeout);
-      fetch(url)
-        .then(response => {
-          clearTimeout(timer);
-          resolve(response);
-        })
-        .catch(err => {
-          clearTimeout(timer);
-          reject(err);
-        });
-    });
-  };
+  useEffect(() => {
+    return () => {
+      cancelScanRef.current?.();
+      cancelScanRef.current = null;
+    };
+  }, []);
 
   const scanNetwork = async () => {
+    cancelScanRef.current?.();
+    cancelScanRef.current = null;
     setScanning(true);
     setFoundTVs([]);
     setScanMessage(t('settings.scanning'));
 
     try {
-      const ip = await Network.getIpAddressAsync();
-      if (!ip || ip === '0.0.0.0') {
-        setScanMessage(t('settings.noWifi'));
-        setScanning(false);
-        return;
-      }
-
-      const socket = require('react-native-udp').createSocket({ type: 'udp4', reuseAddress: true });
-      const { Buffer } = require('buffer');
-      const found: FoundTV[] = [];
-
-      socket.bind(0, '0.0.0.0', () => {
-        try {
-          const searchMessage = Buffer.from(
-            'M-SEARCH * HTTP/1.1\r\n' +
-            'HOST: 239.255.255.250:1900\r\n' +
-            'MAN: "ssdp:discover"\r\n' +
-            'MX: 3\r\n' +
-            'ST: ssdp:all\r\n' +
-            '\r\n'
-          );
-
-          socket.send(searchMessage, 0, searchMessage.length, 1900, '239.255.255.250');
-          socket.send(searchMessage, 0, searchMessage.length, 1900, '255.255.255.255');
-        } catch (e) {
-          console.warn('UDP Send error:', e);
-        }
+      const cancel = await scanForTVs({
+        onFound: (tvs) => {
+          setFoundTVs(tvs);
+          setScanMessage(t('settings.devicesFound', { count: tvs.length }));
+        },
+        onComplete: (tvs) => {
+          setScanning(false);
+          setFoundTVs(tvs);
+          setScanMessage(tvs.length === 0 ? t('tvSettings.noTv') : t('settings.devicesFound', { count: tvs.length }));
+        },
+        onError: (err) => {
+          setScanning(false);
+          setScanMessage(t('tvSettings.scanStartError', { msg: err?.message || t('tvSettings.unknownError') }));
+        },
       });
-
-      socket.on('message', (msg: any, rinfo: any) => {
-        const response = msg.toString();
-        if (response.includes('HTTP/1.1 200 OK') && rinfo.address !== ip) {
-          const foundIp = rinfo.address;
-
-          if (!found.find(t => t.ip === foundIp)) {
-            found.push({ ip: foundIp, name: '...' });
-
-            fetchWithTimeout(`http://${foundIp}:8001/api/v2/`, 1500)
-              .then((res: any) => res.json())
-              .then((data: any) => {
-                if (data && data.name) {
-                  setFoundTVs(prev => {
-                    const filtered = prev.filter(t => t.ip !== foundIp);
-                    const updated = [...filtered, { ip: foundIp, name: data.name }];
-                    setScanMessage(t('settings.devicesFound', { count: updated.length }));
-                    return updated;
-                  });
-                }
-              })
-              .catch(() => {
-                const tvRegex = /tv|tizen|webos|bravia|roku|dial|mediarenderer|vizio|samsung|chromecast|google\s?cast|fire\s?os|fire\s?stick|shield|mi\s?box|hisense|vidaa|panasonic|viera|philips|tcl|xbox|playstation|android/i;
-                const isTvHint = tvRegex.test(response);
-
-                if (isTvHint) {
-                  const locationMatch = response.match(/LOCATION:\s*(http:\/\/[^\r\n]+)/i);
-                  if (locationMatch && locationMatch[1]) {
-                    fetchWithTimeout(locationMatch[1].trim(), 2000)
-                      .then((xmlRes: any) => xmlRes.text())
-                      .then((xmlText: string) => {
-                        const nameMatch = xmlText.match(/<friendlyName>(.*?)<\/friendlyName>/i);
-                        const deviceName = (nameMatch && nameMatch[1]) ? nameMatch[1] : `Smart TV (${foundIp})`;
-                        setFoundTVs(prev => {
-                          const filtered = prev.filter(t => t.ip !== foundIp);
-                          const updated = [...filtered, { ip: foundIp, name: deviceName }];
-                          setScanMessage(t('settings.devicesFound', { count: updated.length }));
-                          return updated;
-                        });
-                      })
-                      .catch(() => {
-                        setFoundTVs(prev => {
-                          const filtered = prev.filter(t => t.ip !== foundIp);
-                          const updated = [...filtered, { ip: foundIp, name: `Smart TV (${foundIp})` }];
-                          setScanMessage(t('settings.devicesFound', { count: updated.length }));
-                          return updated;
-                        });
-                      });
-                  } else {
-                    setFoundTVs(prev => {
-                      const filtered = prev.filter(t => t.ip !== foundIp);
-                      const updated = [...filtered, { ip: foundIp, name: `Smart TV (${foundIp})` }];
-                      setScanMessage(t('settings.devicesFound', { count: updated.length }));
-                      return updated;
-                    });
-                  }
-                } else {
-                  setFoundTVs(prev => prev.filter(t => t.ip !== foundIp));
-                }
-              });
-          }
-        }
-      });
-
-      socket.on('error', (err: any) => {
-        console.warn('UDP Socket Error:', err);
-      });
-
-      setTimeout(() => {
-        try {
-          socket.close();
-        } catch(e){}
-        setScanning(false);
-        setFoundTVs(prev => {
-          if (prev.length === 0) setScanMessage(t('tvSettings.noTv'));
-          return prev;
-        });
-      }, 4000);
-
+      cancelScanRef.current = cancel;
     } catch (error: any) {
-      console.warn("Scan Network Error:", error);
-      if (error && error.message && error.message.includes('createSocket')) {
+      setScanning(false);
+      if (error?.message === 'NO_WIFI') {
+        setScanMessage(t('settings.noWifi'));
+      } else if (error?.message?.includes('createSocket')) {
         setScanMessage(t('tvSettings.udpError'));
       } else {
         setScanMessage(t('tvSettings.scanStartError', { msg: error?.message || t('tvSettings.unknownError') }));
       }
-      setScanning(false);
     }
   };
 
-  const handleConnect = (tv: FoundTV) => {
+  const handleConnect = (tv: { ip: string; name: string; protocol?: TVProtocol; brandLabel?: string }) => {
     setLoading(true);
     setSelectedTV(tv);
+    setTvPin('');
+    setTvPinError('');
+    setPinSubmitting(false);
 
-    tvClient.connect(
-      tv.ip,
-      () => {
+    let clientIdentity: ClientIdentity | undefined;
+    const rawIdentity = savedTokens['tv_androidtv_identity'];
+    if (rawIdentity) {
+      try {
+        clientIdentity = JSON.parse(rawIdentity);
+      } catch {}
+    }
+
+    tvClient.connect({
+      ip: tv.ip,
+      protocol: tv.protocol,
+      savedToken: savedTokens[`tv_${tv.ip}`],
+      clientIdentity,
+      onConnected: (info) => {
         setLoading(false);
+        setPinSubmitting(false);
+        setPinModalVisible(false);
         dispatch(setTvIp(tv.ip));
+        dispatch(setTvProtocol(info.protocol));
+        if (info.token) {
+          dispatch(saveToken({ ip: `tv_${tv.ip}`, token: info.token }));
+        }
+        if (info.clientIdentity) {
+          dispatch(
+            saveToken({
+              ip: 'tv_androidtv_identity',
+              token: JSON.stringify(info.clientIdentity),
+            })
+          );
+        }
         setSuccessModalVisible(true);
       },
-      () => {
+      onPinRequired: () => {
         setLoading(false);
+        setPinSubmitting(false);
+        setTvPin('');
+        setTvPinError('');
+        setPinModalVisible(true);
+      },
+      onPinError: () => {
+        setPinSubmitting(false);
+        setTvPinError(t('tvSettings.invalidTvPin'));
+      },
+      onError: () => {
+        setLoading(false);
+        setPinSubmitting(false);
+        setPinModalVisible(false);
         setErrorModalVisible(true);
-      }
-    );
+      },
+    });
+  };
+
+  const handleSubmitTvPin = () => {
+    const clean = tvPin.trim().toUpperCase();
+    if (clean.length < 6 || pinSubmitting) return;
+    setPinSubmitting(true);
+    setTvPinError('');
+    tvClient.submitPin(clean);
+  };
+
+  const handleCloseTvPinModal = () => {
+    setPinModalVisible(false);
+    setPinSubmitting(false);
+    setTvPin('');
+    setTvPinError('');
+    tvClient.disconnect();
   };
 
   return (
@@ -254,7 +215,7 @@ export const TVSettingsScreen = () => {
               <Ionicons name="tv-outline" size={24} color={colors.accent} />
               <View style={styles.serverInfo}>
                 <Text style={[styles.serverName, { color: colors.text }]}>{item.name}</Text>
-                <Text style={[styles.serverIp, { color: colors.textMuted }]}>{item.ip}</Text>
+                <Text style={[styles.serverIp, { color: colors.textMuted }]}>{item.ip} · {item.brandLabel}</Text>
               </View>
               {loading && selectedTV?.ip === item.ip ? (
                 <ActivityIndicator color={colors.accent} size="small" />
@@ -279,8 +240,8 @@ export const TVSettingsScreen = () => {
             </View>
             <TouchableOpacity
               style={[styles.button, { backgroundColor: colors.primary, paddingHorizontal: isNarrow ? 14 : 20, flexShrink: 0 }]}
-              onPress={() => handleConnect({ ip: manualIp, name: t('tvSettings.unknownTv') })}
-              disabled={loading || manualIp.length < 7}
+              onPress={() => handleConnect({ ip: manualIp.trim(), name: t('tvSettings.unknownTv') })}
+              disabled={loading || manualIp.trim().length < 7}
             >
               <Text numberOfLines={1} style={styles.buttonText}>{t('tvSettings.connect')}</Text>
             </TouchableOpacity>
@@ -289,6 +250,74 @@ export const TVSettingsScreen = () => {
       </View>
 
       <LanguageSelector />
+
+      {/* ─── ANDROID TV PIN MODALI ─────────────────── */}
+      <Modal
+        visible={pinModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={handleCloseTvPinModal}
+      >
+        <View style={[styles.successModalOverlay, { backgroundColor: colors.modalOverlay }]}>
+          <View style={[styles.successModalCard, { backgroundColor: colors.modalCard, borderColor: colors.border }]}>
+            <Ionicons name="key-outline" size={52} color={colors.accent} style={{ alignSelf: 'center', marginBottom: 12 }} />
+            <Text style={[styles.modalTitle, { color: colors.text, fontSize: 22 }]}>{t('tvSettings.tvPinPairTitle')}</Text>
+            <Text style={[styles.modalSubtitle, { color: colors.textMuted, fontSize: 14, marginTop: 8, marginBottom: 20 }]}>
+              {t('tvSettings.enterTvPin')}
+            </Text>
+
+            <TextInput
+              style={{
+                backgroundColor: colors.surfaceSubtle,
+                borderColor: tvPinError ? '#EF4444' : colors.borderStrong,
+                borderWidth: 1,
+                borderRadius: 14,
+                color: colors.text,
+                fontSize: 22,
+                fontWeight: 'bold',
+                letterSpacing: 6,
+                textAlign: 'center',
+                height: 54,
+                marginBottom: 12,
+              }}
+              value={tvPin}
+              onChangeText={(txt) => {
+                setTvPin(txt.replace(/[^0-9a-fA-F]/g, '').toUpperCase().slice(0, 6));
+                setTvPinError('');
+              }}
+              placeholder={t('tvSettings.tvPinPlaceholder')}
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={6}
+            />
+
+            {tvPinError !== '' && (
+              <Text style={{ color: '#EF4444', fontSize: 13, textAlign: 'center', marginBottom: 12, fontWeight: '600' }}>
+                {tvPinError}
+              </Text>
+            )}
+
+            <View style={{ flexDirection: 'row', gap: 12, marginTop: 8 }}>
+              <TouchableOpacity
+                style={[styles.button, { flex: 1, backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.borderStrong }]}
+                onPress={handleCloseTvPinModal}
+              >
+                <Text style={{ color: colors.textMuted, fontWeight: '600', fontSize: 16 }}>{t('settings.cancel')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.button, { flex: 1, backgroundColor: colors.accent, opacity: tvPin.length < 6 || pinSubmitting ? 0.5 : 1 }]}
+                onPress={handleSubmitTvPin}
+                disabled={tvPin.length < 6 || pinSubmitting}
+              >
+                {pinSubmitting
+                  ? <ActivityIndicator color="#fff" size="small" />
+                  : <Text style={styles.buttonText}>{t('tvSettings.connect')}</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* ─── BAŞARI MODALI ────────────────────────── */}
       <Modal
@@ -346,6 +375,7 @@ export const TVSettingsScreen = () => {
       <TouchableOpacity
         style={styles.switchDeviceBtn}
         onPress={() => {
+           tvClient.disconnect();
            import('../store/settingsSlice').then(module => {
              dispatch(module.setAppMode(null));
            });

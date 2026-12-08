@@ -1,164 +1,177 @@
-import { encode as btoa } from 'base-64';
-import TcpSocket from 'react-native-tcp-socket';
+import { SamsungAdapter } from './tv/adapters/samsungAdapter';
+import { LgAdapter } from './tv/adapters/lgAdapter';
+import { AndroidTvAdapter } from './tv/adapters/androidTvAdapter';
+import { RokuAdapter } from './tv/adapters/rokuAdapter';
+import { probeTvAtIp } from './tv/tvDiscovery';
+import { ClientIdentity, TVAdapter, TVConnectOptions, TVProtocol, UniversalKey } from './tv/types';
 
-// Helper for Legacy TV Protocol
-const serializeString = (str: string, isBase64: boolean): number[] => {
-  const payloadStr = isBase64 ? btoa(str) : str;
-  const bytes: number[] = [];
-  for (let i = 0; i < payloadStr.length; i++) {
-    bytes.push(payloadStr.charCodeAt(i));
-  }
-  return [bytes.length, 0x00, ...bytes];
-};
+export type { DiscoveredTV, TVProtocol, UniversalKey, ClientIdentity } from './tv/types';
+export { scanForTVs, probeTvAtIp } from './tv/tvDiscovery';
 
-const serializeRawBytes = (bytes: number[]): number[] => {
-  return [bytes.length, 0x00, ...bytes];
-};
+type StatusListener = (connected: boolean, protocol: TVProtocol | null) => void;
 
-class TVClient {
-  private ws: WebSocket | null = null;
-  private tcpClient: any = null;
-  private ip: string = '';
-  private appName: string = 'Teleremo';
-  private connectionType: 'websocket' | 'tcp' | null = null;
-
-  private getEncodedName() {
-    return btoa(this.appName);
-  }
-
-  public connect(ip: string, onSuccess?: () => void, onError?: (err: any) => void) {
-    this.ip = ip;
-    const name = this.getEncodedName();
-    this.connectionType = null;
-    
-    // 3. Fallback: Legacy TCP (Port 55000) for pre-2016 TVs
-    const tryConnectLegacy = () => {
-      console.log('Trying Legacy TCP port 55000...');
-      try {
-        const client = TcpSocket.createConnection({
-          port: 55000,
-          host: this.ip,
-        }, () => {
-          console.log('Connected to Legacy TV on port 55000');
-          this.connectionType = 'tcp';
-          this.tcpClient = client;
-
-          // Send handshake
-          const payload = [
-            0x64, 0x00,
-            ...serializeString("Teleremo Mobile", true),
-            ...serializeString("00-00-00-00-00-00", true),
-            ...serializeString("Teleremo", true)
-          ];
-          const packet = [0x00, 0x00, 0x00, ...serializeRawBytes(payload)];
-          
-          client.write(new Uint8Array(packet));
-          if (onSuccess) onSuccess();
-        });
-
-        client.on('error', (error) => {
-          console.log('TCP Socket Error:', error);
-          if (onError) onError(error);
-        });
-
-        client.on('close', () => {
-          console.log('TCP Socket closed');
-          this.tcpClient = null;
-        });
-
-        // Some Android OS timeout handling
-        setTimeout(() => {
-          if (!this.tcpClient && this.connectionType !== 'tcp') {
-             client.destroy();
-             if (onError) onError(new Error("TCP Timeout"));
-          }
-        }, 5000);
-
-      } catch (error) {
-        if (onError) onError(error);
-      }
-    };
-
-    // 1. & 2. Try WebSocket 8001 -> 8002
-    const tryConnectWS = (url: string) => {
-      try {
-        this.ws = new WebSocket(url);
-        
-        this.ws.onopen = () => {
-          console.log('Connected to TV (WebSocket):', url);
-          this.connectionType = 'websocket';
-          if (onSuccess) onSuccess();
-        };
-
-        this.ws.onerror = (e) => {
-          console.log('WebSocket Error on', url);
-          if (url.includes('8001')) {
-            console.log('Trying fallback port 8002...');
-            tryConnectWS(`wss://${this.ip}:8002/api/v2/channels/samsung.remote.control?name=${name}`);
-          } else {
-            console.log('WebSocket fallback failed. Trying Legacy TCP 55000...');
-            tryConnectLegacy();
-          }
-        };
-
-        this.ws.onclose = () => {
-          console.log('TV WebSocket Closed');
-          this.ws = null;
-        };
-      } catch (error) {
-        tryConnectLegacy();
-      }
-    };
-
-    // Önce 8001 (Güvensiz - SSL Hatası vermez) portunu dene
-    tryConnectWS(`ws://${this.ip}:8001/api/v2/channels/samsung.remote.control?name=${name}`);
-  }
-
-  public disconnect() {
-    if (this.ws) {
-      this.ws.close();
-      this.ws = null;
-    }
-    if (this.tcpClient) {
-      this.tcpClient.destroy();
-      this.tcpClient = null;
-    }
-    this.connectionType = null;
-  }
-
-  public sendKey(key: string) {
-    if (this.connectionType === 'websocket') {
-      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-        console.warn('Cannot send key, WebSocket is not open.');
-        return;
-      }
-      const payload = {
-        method: 'ms.remote.control',
-        params: {
-          Cmd: 'Click',
-          DataOfCmd: key,
-          Option: 'false',
-          TypeOfRemote: 'SendRemoteKey',
-        },
-      };
-      this.ws.send(JSON.stringify(payload));
-    } else if (this.connectionType === 'tcp') {
-      if (!this.tcpClient) {
-        console.warn('Cannot send key, TCP socket is not open.');
-        return;
-      }
-      
-      const payload = [
-        0x00, 0x00, 0x00,
-        ...serializeString(key, true)
-      ];
-      const packet = [0x00, 0x00, 0x00, ...serializeRawBytes(payload)];
-      
-      this.tcpClient.write(new Uint8Array(packet));
-    } else {
-      console.warn('Cannot send key, no active connection.');
-    }
+function createAdapter(protocol: TVProtocol, opts: TVConnectOptions): TVAdapter {
+  switch (protocol) {
+    case 'samsung':
+    case 'samsung_legacy':
+      return new SamsungAdapter(opts);
+    case 'lg':
+      return new LgAdapter(opts);
+    case 'androidtv':
+      return new AndroidTvAdapter(opts);
+    case 'roku':
+      return new RokuAdapter(opts);
   }
 }
 
-export const tvClient = new TVClient();
+class UniversalTVClient {
+  private adapter: TVAdapter | null = null;
+  private activeIp = '';
+  private activeProtocol: TVProtocol | null = null;
+  private connected = false;
+  private connecting = false;
+  private statusListeners = new Set<StatusListener>();
+
+  subscribeStatus(listener: StatusListener): () => void {
+    this.statusListeners.add(listener);
+    listener(this.connected, this.activeProtocol);
+    return () => {
+      this.statusListeners.delete(listener);
+    };
+  }
+
+  private notifyStatus() {
+    for (const listener of this.statusListeners) {
+      listener(this.connected, this.activeProtocol);
+    }
+  }
+
+  isConnected(): boolean {
+    return this.connected && Boolean(this.adapter?.isConnected());
+  }
+
+  isConnectedTo(ip: string): boolean {
+    return this.isConnected() && this.activeIp === ip;
+  }
+
+  getActiveProtocol(): TVProtocol | null {
+    return this.activeProtocol;
+  }
+
+  async connect(opts: TVConnectOptions) {
+    const { ip } = opts;
+    if (!ip) {
+      opts.onError(new Error('Missing TV IP'));
+      return;
+    }
+
+    // Reuse an already-live connection to the same TV instead of opening duplicate sockets
+    if (this.isConnectedTo(ip) && (!opts.protocol || opts.protocol === this.activeProtocol)) {
+      opts.onConnected({ protocol: this.activeProtocol!, token: opts.savedToken });
+      return;
+    }
+
+    this.disconnect();
+    this.activeIp = ip;
+    this.connecting = true;
+
+    let protocol = opts.protocol;
+    if (!protocol) {
+      try {
+        const probed = await probeTvAtIp(ip);
+        protocol = probed?.protocol;
+      } catch {}
+    }
+
+    // Abort if another connect() or disconnect() happened while probing
+    if (this.activeIp !== ip || !this.connecting) {
+      return;
+    }
+
+    // If probing didn't conclusively match, try Samsung -> Android TV -> LG -> Roku sequence
+    const candidates: TVProtocol[] = protocol
+      ? [protocol]
+      : ['samsung', 'androidtv', 'lg', 'roku'];
+
+    this.tryProtocolSequence(candidates, 0, opts);
+  }
+
+  private tryProtocolSequence(candidates: TVProtocol[], idx: number, opts: TVConnectOptions) {
+    if (idx >= candidates.length) {
+      this.connecting = false;
+      this.connected = false;
+      this.activeProtocol = null;
+      this.notifyStatus();
+      opts.onError(new Error('Could not connect using any supported TV protocol'));
+      return;
+    }
+
+    const proto = candidates[idx];
+    let settled = false;
+
+    const adapter = createAdapter(proto, {
+      ...opts,
+      protocol: proto,
+      onConnected: (info) => {
+        settled = true;
+        this.connecting = false;
+        this.connected = true;
+        this.activeProtocol = info.protocol;
+        this.notifyStatus();
+        opts.onConnected(info);
+      },
+      onPinRequired: (info) => {
+        settled = true;
+        this.connecting = true;
+        this.activeProtocol = info.protocol;
+        opts.onPinRequired?.(info);
+      },
+      onPinError: (err) => {
+        opts.onPinError?.(err);
+      },
+      onDisconnected: () => {
+        this.connected = false;
+        this.connecting = false;
+        this.notifyStatus();
+        opts.onDisconnected?.();
+      },
+      onError: (err) => {
+        if (settled || idx + 1 >= candidates.length) {
+          this.connecting = false;
+          this.connected = false;
+          this.notifyStatus();
+          opts.onError(err);
+        } else {
+          this.adapter = null;
+          this.tryProtocolSequence(candidates, idx + 1, opts);
+        }
+      },
+    });
+
+    this.adapter = adapter;
+    adapter.connect();
+  }
+
+  submitPin(pin: string) {
+    this.adapter?.submitPin?.(pin);
+  }
+
+  sendKey(key: UniversalKey) {
+    if (!this.adapter || !this.connected) return;
+    this.adapter.sendKey(key);
+  }
+
+  disconnect() {
+    this.connecting = false;
+    this.connected = false;
+    this.activeIp = '';
+    this.activeProtocol = null;
+    if (this.adapter) {
+      this.adapter.disconnect();
+      this.adapter = null;
+    }
+    this.notifyStatus();
+  }
+}
+
+export const tvClient = new UniversalTVClient();

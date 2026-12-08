@@ -17,8 +17,8 @@ export const enableSettingsPersistence = () => {
 
 store.subscribe(() => {
   if (!persistenceEnabled) return;
-  const { language, theme, serverIp, savedTokens, tvIp } = store.getState().settings;
-  const payload = { language, theme, serverIp, savedTokens, tvIp };
+  const { language, theme, serverIp, savedTokens, tvIp, tvProtocol } = store.getState().settings;
+  const payload = { language, theme, serverIp, savedTokens, tvIp, tvProtocol };
   const serialized = JSON.stringify(payload);
   if (serialized !== lastSavedSnapshot) {
     lastSavedSnapshot = serialized;
