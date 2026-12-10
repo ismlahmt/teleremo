@@ -13,6 +13,7 @@ type StatusListener = (connected: boolean, protocol: TVProtocol | null) => void;
 function createAdapter(protocol: TVProtocol, opts: TVConnectOptions): TVAdapter {
   switch (protocol) {
     case 'samsung':
+    case 'samsung_encrypted':
     case 'samsung_legacy':
       return new SamsungAdapter(opts);
     case 'lg':

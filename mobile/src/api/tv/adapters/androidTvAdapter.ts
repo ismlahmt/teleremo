@@ -204,7 +204,7 @@ export class AndroidTvAdapter implements TVAdapter {
           clearTimeout(connectTimer);
           pinPrompted = true;
           this.awaitingPin = true;
-          this.opts.onPinRequired?.({ protocol: 'androidtv' });
+          this.opts.onPinRequired?.({ protocol: 'androidtv', pinLength: 6, alphanumeric: true });
         } else if (msg.hasSecretAck) {
           paired = true;
           this.awaitingPin = false;

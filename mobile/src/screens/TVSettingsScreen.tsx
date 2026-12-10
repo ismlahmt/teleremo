@@ -33,6 +33,8 @@ export const TVSettingsScreen = () => {
   const [errorModalVisible, setErrorModalVisible] = useState(false);
   const [pinModalVisible, setPinModalVisible] = useState(false);
   const [tvPin, setTvPin] = useState('');
+  const [tvPinLength, setTvPinLength] = useState(6);
+  const [tvPinAlphanumeric, setTvPinAlphanumeric] = useState(true);
   const [tvPinError, setTvPinError] = useState('');
   const [pinSubmitting, setPinSubmitting] = useState(false);
   const [selectedTV, setSelectedTV] = useState<{ ip: string; name: string; protocol?: TVProtocol; brandLabel?: string } | null>(null);
@@ -123,11 +125,13 @@ export const TVSettingsScreen = () => {
         }
         setSuccessModalVisible(true);
       },
-      onPinRequired: () => {
+      onPinRequired: (info) => {
         setLoading(false);
         setPinSubmitting(false);
         setTvPin('');
         setTvPinError('');
+        setTvPinLength(info?.pinLength ?? 6);
+        setTvPinAlphanumeric(info?.alphanumeric ?? true);
         setPinModalVisible(true);
       },
       onPinError: () => {
@@ -145,7 +149,7 @@ export const TVSettingsScreen = () => {
 
   const handleSubmitTvPin = () => {
     const clean = tvPin.trim().toUpperCase();
-    if (clean.length < 6 || pinSubmitting) return;
+    if (clean.length < tvPinLength || pinSubmitting) return;
     setPinSubmitting(true);
     setTvPinError('');
     tvClient.submitPin(clean);
@@ -263,7 +267,7 @@ export const TVSettingsScreen = () => {
             <Ionicons name="key-outline" size={52} color={colors.accent} style={{ alignSelf: 'center', marginBottom: 12 }} />
             <Text style={[styles.modalTitle, { color: colors.text, fontSize: 22 }]}>{t('tvSettings.tvPinPairTitle')}</Text>
             <Text style={[styles.modalSubtitle, { color: colors.textMuted, fontSize: 14, marginTop: 8, marginBottom: 20 }]}>
-              {t('tvSettings.enterTvPin')}
+              {t('tvSettings.enterTvPin', { count: String(tvPinLength) })}
             </Text>
 
             <TextInput
@@ -282,14 +286,16 @@ export const TVSettingsScreen = () => {
               }}
               value={tvPin}
               onChangeText={(txt) => {
-                setTvPin(txt.replace(/[^0-9a-fA-F]/g, '').toUpperCase().slice(0, 6));
+                const pattern = tvPinAlphanumeric ? /[^0-9a-fA-F]/g : /[^0-9]/g;
+                setTvPin(txt.replace(pattern, '').toUpperCase().slice(0, tvPinLength));
                 setTvPinError('');
               }}
-              placeholder={t('tvSettings.tvPinPlaceholder')}
+              placeholder={tvPinAlphanumeric ? t('tvSettings.tvPinPlaceholder') : '1234'}
               placeholderTextColor={colors.textMuted}
+              keyboardType={tvPinAlphanumeric ? 'default' : 'number-pad'}
               autoCapitalize="characters"
               autoCorrect={false}
-              maxLength={6}
+              maxLength={tvPinLength}
             />
 
             {tvPinError !== '' && (
@@ -306,9 +312,9 @@ export const TVSettingsScreen = () => {
                 <Text style={{ color: colors.textMuted, fontWeight: '600', fontSize: 16 }}>{t('settings.cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.button, { flex: 1, backgroundColor: colors.accent, opacity: tvPin.length < 6 || pinSubmitting ? 0.5 : 1 }]}
+                style={[styles.button, { flex: 1, backgroundColor: colors.accent, opacity: tvPin.length < tvPinLength || pinSubmitting ? 0.5 : 1 }]}
                 onPress={handleSubmitTvPin}
-                disabled={tvPin.length < 6 || pinSubmitting}
+                disabled={tvPin.length < tvPinLength || pinSubmitting}
               >
                 {pinSubmitting
                   ? <ActivityIndicator color="#fff" size="small" />

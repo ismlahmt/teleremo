@@ -1,4 +1,4 @@
-export type TVProtocol = 'samsung' | 'samsung_legacy' | 'lg' | 'androidtv' | 'roku';
+export type TVProtocol = 'samsung' | 'samsung_encrypted' | 'samsung_legacy' | 'lg' | 'androidtv' | 'roku';
 
 export type UniversalKey =
   | 'POWER'
@@ -54,7 +54,7 @@ export interface ClientIdentity {
 
 export interface TVConnectCallbacks {
   onConnected: (info: { protocol: TVProtocol; token?: string; clientIdentity?: ClientIdentity }) => void;
-  onPinRequired?: (info: { protocol: TVProtocol }) => void;
+  onPinRequired?: (info: { protocol: TVProtocol; pinLength?: number; alphanumeric?: boolean }) => void;
   onPinError?: (err: Error) => void;
   onDisconnected?: () => void;
   onError: (err: Error) => void;

@@ -70,6 +70,7 @@ function extractXmlTag(xml: string, tag: string): string | undefined {
 function brandLabelForProtocol(protocol: TVProtocol): string {
   switch (protocol) {
     case 'samsung':
+    case 'samsung_encrypted':
     case 'samsung_legacy':
       return 'Samsung';
     case 'lg':
@@ -109,10 +110,19 @@ export async function probeTvAtIp(
     if (res.ok) {
       const data: any = await res.json();
       const name = data?.device?.name || data?.name || friendlyName || 'Samsung Smart TV';
+      const has8002 = await checkTcpPort(ip, 8002, 900);
+      let protocol: TVProtocol = 'samsung';
+      if (!has8002) {
+        const has8080 = await checkTcpPort(ip, 8080, 900);
+        const has8000 = await checkTcpPort(ip, 8000, 900);
+        if (has8080 && has8000) {
+          protocol = 'samsung_encrypted';
+        }
+      }
       return {
         ip,
         name,
-        protocol: 'samsung',
+        protocol,
         brandLabel: 'Samsung',
         model: data?.device?.modelName,
       };

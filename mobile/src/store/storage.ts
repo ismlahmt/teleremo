@@ -80,6 +80,7 @@ export async function loadPersistedSettings(): Promise<PersistedSettings> {
     if (
       parsed.tvProtocol === '' ||
       parsed.tvProtocol === 'samsung' ||
+      parsed.tvProtocol === 'samsung_encrypted' ||
       parsed.tvProtocol === 'samsung_legacy' ||
       parsed.tvProtocol === 'lg' ||
       parsed.tvProtocol === 'androidtv' ||

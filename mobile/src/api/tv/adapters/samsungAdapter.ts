@@ -1,7 +1,18 @@
 import TcpSocket from 'react-native-tcp-socket';
 import { encode as btoa } from 'base-64';
 import { TlsWebSocket } from '../tlsWebSocket';
+import {
+  encryptCompanionCommand,
+  generateServerAcknowledge,
+  generateServerHello,
+  parseClientAcknowledge,
+  parseClientHello,
+} from '../samsungCrypto';
 import { TVAdapter, TVConnectOptions, TVProtocol, UniversalKey } from '../types';
+
+const SAMSUNG_USER_ID = '654321';
+const SAMSUNG_APP_ID = '12345';
+const SAMSUNG_DEVICE_ID = '7e509404-9d7c-46b4-8f6a-e2a9668ad184';
 
 const SAMSUNG_KEY_MAP: Record<UniversalKey, string> = {
   POWER: 'KEY_POWER',
@@ -43,6 +54,46 @@ const SAMSUNG_KEY_MAP: Record<UniversalKey, string> = {
   STOP: 'KEY_STOP',
 };
 
+interface EncryptedSessionData {
+  type: 'samsung_encrypted';
+  token: string;
+  sessionId: string;
+}
+
+function parseEncryptedToken(raw?: string): EncryptedSessionData | null {
+  if (!raw || !raw.startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (
+      parsed?.type === 'samsung_encrypted' &&
+      typeof parsed.token === 'string' &&
+      typeof parsed.sessionId === 'string'
+    ) {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 2500
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('HTTP Timeout')), timeoutMs);
+    fetch(url, init)
+      .then((res) => {
+        clearTimeout(timer);
+        resolve(res);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
 const serializeLegacyString = (str: string, isBase64: boolean): number[] => {
   const payloadStr = isBase64 ? btoa(str) : str;
   const bytes: number[] = [];
@@ -61,20 +112,48 @@ export class SamsungAdapter implements TVAdapter {
   private connected = false;
   private disposed = false;
   private activeToken?: string;
+  private encryptedSession: EncryptedSessionData | null = null;
+  private awaitingEncryptedPin = false;
   private authTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly opts: TVConnectOptions) {
-    this.activeToken = opts.savedToken;
+    this.encryptedSession = parseEncryptedToken(opts.savedToken);
+    this.activeToken = this.encryptedSession ? undefined : opts.savedToken;
+    if (opts.protocol === 'samsung_encrypted') {
+      this.protocol = 'samsung_encrypted';
+    }
   }
 
   connect() {
     this.disposed = false;
     this.connected = false;
-    // Try secure WSS 8002 first (2018+ Tizen TVs reject 8001 and require WSS + token)
-    this.tryWebSocket(true, 8002, () => {
-      // Fallback to unencrypted WS 8001 (2016-2017 Tizen TVs)
+    this.awaitingEncryptedPin = false;
+
+    if (this.opts.protocol === 'samsung_encrypted') {
+      this.tryEncrypted();
+      return;
+    }
+
+    if (this.opts.protocol === 'samsung_legacy') {
+      this.tryLegacyTcp();
+      return;
+    }
+
+    // 1. Try secure WSS 8002 first (2018+ Tizen TVs)
+    this.tryWebSocket(true, 8002, async () => {
+      if (this.disposed) return;
+      // 2. Check for 2014-2015 H/J/JU Encrypted TV (ports 8080/8000) before unencrypted 8001,
+      // because 2015 J-series opens 8001 MSF channel yet ignores ms.remote.control keys on 8001.
+      const isEncryptedModel = await this.probeEncryptedSupport();
+      if (this.disposed) return;
+      if (isEncryptedModel) {
+        this.tryEncrypted();
+        return;
+      }
+
+      // 3. Fallback to unencrypted WS 8001 (2016-2017 Tizen TVs)
       this.tryWebSocket(false, 8001, () => {
-        // Fallback to Legacy TCP 55000 (pre-2016 Samsung TVs)
+        // 4. Fallback to Legacy TCP 55000 (pre-2014 C/D/E/F Samsung TVs)
         this.tryLegacyTcp();
       });
     });
@@ -85,6 +164,288 @@ export class SamsungAdapter implements TVAdapter {
       clearTimeout(this.authTimer);
       this.authTimer = null;
     }
+  }
+
+  private async probeEncryptedSupport(): Promise<boolean> {
+    try {
+      const res = await fetchWithTimeout(
+        `http://${this.opts.ip}:8080/ws/apps/CloudPINPage`,
+        {},
+        1300
+      );
+      if (res.ok) return true;
+    } catch {}
+    try {
+      const res = await fetchWithTimeout(
+        `http://${this.opts.ip}:8000/socket.io/1/?t=${Date.now()}`,
+        {},
+        1300
+      );
+      if (res.ok) return true;
+    } catch {}
+    return false;
+  }
+
+  private async tryEncrypted() {
+    if (this.disposed) return;
+    if (this.encryptedSession) {
+      const ok = await this.openEncryptedSocket(this.encryptedSession);
+      if (ok || this.disposed) return;
+      // Saved session expired or invalid -> fall back to fresh 4-digit PIN pairing
+      this.encryptedSession = null;
+    }
+    await this.startEncryptedPairing();
+  }
+
+  private pairingUrl(step: number, extra = ''): string {
+    return (
+      `http://${this.opts.ip}:8080/ws/pairing?step=${step}` +
+      `&app_id=${SAMSUNG_APP_ID}&device_id=${SAMSUNG_DEVICE_ID}${extra}`
+    );
+  }
+
+  private async startEncryptedPairing() {
+    try {
+      let pinAlreadyOnTv = false;
+      try {
+        const checkRes = await fetchWithTimeout(
+          `http://${this.opts.ip}:8080/ws/apps/CloudPINPage`,
+          {},
+          2500
+        );
+        const page = await checkRes.text();
+        const match = page.match(/state>([^<>]*)<\/state>/i);
+        if (match && match[1].toLowerCase() !== 'stopped') {
+          pinAlreadyOnTv = true;
+        }
+      } catch {}
+
+      if (!pinAlreadyOnTv) {
+        await fetchWithTimeout(
+          `http://${this.opts.ip}:8080/ws/apps/CloudPINPage`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain' },
+            body: 'pin4',
+          },
+          3000
+        );
+      }
+
+      if (this.disposed) return;
+      this.awaitingEncryptedPin = true;
+      this.protocol = 'samsung_encrypted';
+      this.opts.onPinRequired?.({
+        protocol: 'samsung_encrypted',
+        pinLength: 4,
+        alphanumeric: false,
+      });
+    } catch (err: any) {
+      if (!this.disposed) {
+        this.opts.onError(
+          err instanceof Error ? err : new Error('Could not display PIN on Samsung TV')
+        );
+      }
+    }
+  }
+
+  async submitPin(pin: string) {
+    if (!this.awaitingEncryptedPin || this.disposed) return;
+    const cleanPin = pin.trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      this.opts.onPinError?.(new Error('Invalid 4-digit PIN'));
+      return;
+    }
+
+    try {
+      // Step 0: initialize pairing session
+      await fetchWithTimeout(this.pairingUrl(0, '&type=1'), {}, 3500);
+      if (this.disposed) return;
+
+      // Step 1: ServerHello encrypted with SHA1(pin)
+      const hello = generateServerHello(SAMSUNG_USER_ID, cleanPin);
+      const step1Body =
+        '{"auth_Data":{"auth_type":"SPC","GeneratorServerHello":"' +
+        hello.serverHelloHex +
+        '"}}';
+      const step1Res = await fetchWithTimeout(
+        this.pairingUrl(1),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: step1Body,
+        },
+        4000
+      );
+      const step1Text = await step1Res.text();
+      if (this.disposed) return;
+
+      const chMatch = step1Text.match(
+        /request_id.*?(\d).*?GeneratorClientHello.*?:.*?(\d[0-9a-zA-Z]*)/i
+      );
+      if (!chMatch) {
+        this.opts.onPinError?.(new Error('Invalid response from Samsung TV'));
+        return;
+      }
+
+      const parsedHello = parseClientHello(chMatch[2], hello.aesKey, SAMSUNG_USER_ID);
+      if (!parsedHello) {
+        this.opts.onPinError?.(new Error('Wrong PIN code'));
+        return;
+      }
+
+      // Step 2: Acknowledge exchange -> obtain session_id
+      const serverAck = generateServerAcknowledge(parsedHello.skPrime);
+      const step2Body =
+        '{"auth_Data":{"auth_type":"SPC","request_id":"0","ServerAckMsg":"' +
+        serverAck +
+        '"}}';
+      const step2Res = await fetchWithTimeout(
+        this.pairingUrl(2),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: step2Body,
+        },
+        4000
+      );
+      const step2Text = await step2Res.text();
+      if (this.disposed) return;
+
+      let authData = step2Text;
+      try {
+        const json = JSON.parse(step2Text);
+        authData = json.auth_data || '';
+      } catch {}
+
+      if (!authData) {
+        // PIN window expired; re-open PIN screen on TV
+        await this.startEncryptedPairing();
+        this.opts.onPinError?.(new Error('PIN window expired, please try the new PIN'));
+        return;
+      }
+
+      const ackMatch = authData.match(
+        /ClientAckMsg.*?:.*?(\d[0-9a-zA-Z]*).*?session_id.*?(\d+)/i
+      );
+      if (!ackMatch || !parseClientAcknowledge(ackMatch[1], parsedHello.skPrime)) {
+        this.opts.onPinError?.(new Error('Samsung TV acknowledgment failed'));
+        return;
+      }
+
+      const sessionId = ackMatch[2];
+      // Dismiss CloudPINPage on TV screen
+      try {
+        await fetchWithTimeout(
+          `http://${this.opts.ip}:8080/ws/apps/CloudPINPage/run`,
+          { method: 'DELETE' },
+          2500
+        );
+      } catch {}
+
+      if (this.disposed) return;
+      this.awaitingEncryptedPin = false;
+
+      const sessionData: EncryptedSessionData = {
+        type: 'samsung_encrypted',
+        token: parsedHello.tokenHex,
+        sessionId,
+      };
+      this.encryptedSession = sessionData;
+
+      const opened = await this.openEncryptedSocket(sessionData);
+      if (!opened && !this.disposed) {
+        this.opts.onError(new Error('Paired with Samsung TV, but port 8000 socket failed'));
+      }
+    } catch (err: any) {
+      if (!this.disposed) {
+        this.opts.onPinError?.(
+          err instanceof Error ? err : new Error('Samsung pairing failed')
+        );
+      }
+    }
+  }
+
+  private openEncryptedSocket(sessionData: EncryptedSessionData): Promise<boolean> {
+    return new Promise((resolve) => {
+      if (this.disposed) {
+        resolve(false);
+        return;
+      }
+
+      fetchWithTimeout(
+        `http://${this.opts.ip}:8000/socket.io/1/?t=${Date.now()}`,
+        {},
+        2500
+      )
+        .then((res) => res.text())
+        .then((text) => {
+          if (this.disposed) {
+            resolve(false);
+            return;
+          }
+          const sid = text.split(':')[0]?.trim();
+          if (!sid) {
+            resolve(false);
+            return;
+          }
+
+          let settled = false;
+          const sock = new TlsWebSocket({
+            host: this.opts.ip,
+            port: 8000,
+            path: `/socket.io/1/websocket/${sid}`,
+            secure: false,
+            connectTimeoutMs: 3500,
+            onOpen: () => {
+              if (this.disposed) {
+                sock.close();
+                resolve(false);
+                return;
+              }
+              sock.send('1::/com.samsung.companion');
+              settled = true;
+              this.protocol = 'samsung_encrypted';
+              this.connected = true;
+              this.opts.onConnected({
+                protocol: 'samsung_encrypted',
+                token: JSON.stringify(sessionData),
+              });
+              resolve(true);
+            },
+            onMessage: (msg) => {
+              // Reply to Socket.IO v0.9 heartbeat frames
+              if (msg === '2::' || msg.startsWith('2::')) {
+                sock.send('2::');
+              }
+            },
+            onError: () => {
+              const wasConn = this.connected;
+              this.connected = false;
+              if (!settled) {
+                settled = true;
+                resolve(false);
+              } else if (wasConn && !this.disposed) {
+                this.opts.onDisconnected?.();
+              }
+            },
+            onClose: () => {
+              const wasConn = this.connected;
+              this.connected = false;
+              if (!settled) {
+                settled = true;
+                resolve(false);
+              } else if (wasConn && !this.disposed) {
+                this.opts.onDisconnected?.();
+              }
+            },
+          });
+
+          this.ws = sock;
+          sock.connect();
+        })
+        .catch(() => resolve(false));
+    });
   }
 
   private buildWsPath(): string {
@@ -275,7 +636,30 @@ export class SamsungAdapter implements TVAdapter {
     const samsungKey = SAMSUNG_KEY_MAP[key];
     if (!samsungKey) return;
 
-    if (this.protocol === 'samsung' && this.ws?.isOpen()) {
+    if (
+      this.protocol === 'samsung_encrypted' &&
+      this.ws?.isOpen() &&
+      this.encryptedSession
+    ) {
+      const cmdJson = JSON.stringify({
+        method: 'POST',
+        body: {
+          plugin: 'RemoteControl',
+          param1: 'uuid:12345',
+          param2: 'Click',
+          param3: samsungKey,
+          param4: false,
+          api: 'SendRemoteKey',
+          version: '1.000',
+        },
+      });
+      const frame = encryptCompanionCommand(
+        this.encryptedSession.token,
+        this.encryptedSession.sessionId,
+        cmdJson
+      );
+      this.ws.send(frame);
+    } else if (this.protocol === 'samsung' && this.ws?.isOpen()) {
       this.ws.send(
         JSON.stringify({
           method: 'ms.remote.control',
@@ -301,6 +685,7 @@ export class SamsungAdapter implements TVAdapter {
   disconnect() {
     this.disposed = true;
     this.connected = false;
+    this.awaitingEncryptedPin = false;
     this.clearAuthTimer();
     if (this.ws) {
       this.ws.close();
